@@ -229,6 +229,7 @@ impl App {
 
         cc.egui_ctx.style_mut(|style| {
             style.interaction.selectable_labels = false;
+            theme::tune_style(style);
         });
 
         let (tx, rx) = mpsc::channel(10);
@@ -342,7 +343,13 @@ impl eframe::App for App {
             self.show_detailed_mod_info(ctx, modio_id);
         }
 
-        egui::TopBottomPanel::bottom("bottom_panel").show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("bottom_panel")
+            .frame(
+                egui::Frame::default()
+                    .fill(theme::BOTTOM_BAR)
+                    .inner_margin(egui::Margin::symmetric(12.0, 10.0)),
+            )
+            .show(ctx, |ui| {
             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
                 ui.add_enabled_ui(
                     self.integrate_rid.is_none()
@@ -586,7 +593,8 @@ impl eframe::App for App {
 
                 let mut text_edit = egui::TextEdit::singleline(search_string)
                     .hint_text("Search")
-                    .desired_width(180.);
+                    .desired_width(240.)
+                    .margin(egui::Margin::symmetric(10.0, 7.0));
                 if !any_matches {
                     text_edit = text_edit.text_color(ui.visuals().error_fg_color);
                 }
@@ -628,7 +636,8 @@ impl eframe::App for App {
                     egui::TextEdit::singleline(&mut self.resolve_mod)
                         .layouter(&mut multiline_layouter)
                         .hint_text("Add a mod: paste a mod.io link or drop .pak files here")
-                        .desired_width(ui.available_width()),
+                        .desired_width(ui.available_width())
+                        .margin(egui::Margin::symmetric(10.0, 7.0)),
                 );
                 if is_committed(&resolve) {
                     message::ResolveMods::send(self, ctx, self.parse_mods(), false);
@@ -638,7 +647,11 @@ impl eframe::App for App {
 
             let profile = self.state.mod_data.active_profile.clone();
 
-            ui.horizontal(|ui| {
+            // fixed row height so mixed-height children all center against the same box
+            ui.allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 30.0),
+                egui::Layout::left_to_right(Align::Center),
+                |ui| {
                 ui.label("Sort by: ");
 
                 let (mut sort_category, mut is_ascending) = self
@@ -646,58 +659,76 @@ impl eframe::App for App {
                     .map(|c| (Some(c.sort_category), c.is_ascending))
                     .unwrap_or_default();
 
-                egui::ComboBox::from_id_source("sort_cat")
-                    .selected_text(
-                        {
-                            match sort_category {
-                                None => "Manual",
-                                Some(category) => category.as_str(),
-                            }
-                        }
-                        .to_string(),
-                    )
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_value(&mut sort_category, None, "Manual")
-                            .clicked()
-                        {
-                            self.update_sorting_config(sort_category, is_ascending);
-                        };
-                        for category in SortBy::iter() {
-                            let combo_label = category.as_str().to_owned();
-                            if ui
-                                .selectable_value(&mut sort_category, Some(category), combo_label)
-                                .clicked()
-                            {
-                                self.update_sorting_config(sort_category, is_ascending);
-                            };
-                        }
-                    });
+                // each dropdown in a fixed slot so both buttons get identical geometry
+                ui.allocate_ui_with_layout(
+                    egui::vec2(120.0, 30.0),
+                    egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| {
+                        egui::ComboBox::from_id_source("sort_cat")
+                            .selected_text(
+                                {
+                                    match sort_category {
+                                        None => "Manual",
+                                        Some(category) => category.as_str(),
+                                    }
+                                }
+                                .to_string(),
+                            )
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_value(&mut sort_category, None, "Manual")
+                                    .clicked()
+                                {
+                                    self.update_sorting_config(sort_category, is_ascending);
+                                };
+                                for category in SortBy::iter() {
+                                    let combo_label = category.as_str().to_owned();
+                                    if ui
+                                        .selectable_value(
+                                            &mut sort_category,
+                                            Some(category),
+                                            combo_label,
+                                        )
+                                        .clicked()
+                                    {
+                                        self.update_sorting_config(sort_category, is_ascending);
+                                    };
+                                }
+                            });
+                    },
+                );
 
                 ui.label("Order: ");
-                ui.add_enabled_ui(sort_category.is_some(), |ui| {
-                    egui::ComboBox::from_id_source("order")
-                        .selected_text(match is_ascending {
-                            true => "Ascending",
-                            false => "Descending",
-                        })
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_value(&mut is_ascending, true, "Ascending")
-                                .clicked()
-                            {
-                                self.update_sorting_config(sort_category, is_ascending);
-                            }
-                            if ui
-                                .selectable_value(&mut is_ascending, false, "Descending")
-                                .clicked()
-                            {
-                                self.update_sorting_config(sort_category, is_ascending);
-                            }
+                ui.allocate_ui_with_layout(
+                    egui::vec2(120.0, 30.0),
+                    egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| {
+                        ui.add_enabled_ui(sort_category.is_some(), |ui| {
+                            egui::ComboBox::from_id_source("order")
+                                .selected_text(match is_ascending {
+                                    true => "Ascending",
+                                    false => "Descending",
+                                })
+                                .show_ui(ui, |ui| {
+                                    if ui
+                                        .selectable_value(&mut is_ascending, true, "Ascending")
+                                        .clicked()
+                                    {
+                                        self.update_sorting_config(sort_category, is_ascending);
+                                    }
+                                    if ui
+                                        .selectable_value(&mut is_ascending, false, "Descending")
+                                        .clicked()
+                                    {
+                                        self.update_sorting_config(sort_category, is_ascending);
+                                    }
+                                });
                         });
-                });
+                    },
+                );
 
-            });
+                },
+            );
             ui.add_space(4.);
 
             self.ui_profile(ui, &profile);

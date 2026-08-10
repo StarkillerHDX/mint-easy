@@ -63,116 +63,130 @@ impl App {
                     versions: _,
                 }) = info.modio_tags.as_ref()
                 {
-                    let mut mk_searchable_modio_tag =
-                        |tag_str: &str,
-                         ui: &mut Ui,
-                         color: Option<egui::Color32>,
-                         hover_str: Option<&str>| {
-                            let text_color = color.unwrap_or(theme::TEXT_DIM);
-                            let stroke_color = color.unwrap_or(theme::BORDER_LIGHT);
-                            let mut job = LayoutJob::default();
-                            let mut is_match = false;
-                            if !self.search_string.is_empty() {
-                                for (m, chunk) in
-                                    find_string::FindString::new(tag_str, &self.search_string)
-                                {
-                                    let background = if m {
-                                        is_match = true;
-                                        TextFormat {
-                                            background: theme::ACCENT,
-                                            color: Color32::BLACK,
-                                            ..Default::default()
-                                        }
-                                    } else {
-                                        TextFormat {
-                                            color: text_color,
-                                            ..Default::default()
-                                        }
-                                    };
-                                    job.append(chunk, 0.0, background);
-                                }
-                            } else {
-                                job.append(
-                                    tag_str,
-                                    0.0,
+                    let mut mk_chip = |tag_str: &str, ui: &mut Ui| {
+                        let font_id = egui::FontId::proportional(10.0);
+                        let mut job = LayoutJob::default();
+                        let mut is_match = false;
+                        if !self.search_string.is_empty() {
+                            for (m, chunk) in
+                                find_string::FindString::new(tag_str, &self.search_string)
+                            {
+                                let format = if m {
+                                    is_match = true;
                                     TextFormat {
-                                        color: text_color,
+                                        font_id: font_id.clone(),
+                                        background: theme::ACCENT,
+                                        color: Color32::BLACK,
                                         ..Default::default()
-                                    },
-                                );
+                                    }
+                                } else {
+                                    TextFormat {
+                                        font_id: font_id.clone(),
+                                        color: theme::TEXT_DIM,
+                                        ..Default::default()
+                                    }
+                                };
+                                job.append(chunk, 0.0, format);
                             }
+                        } else {
+                            job.append(
+                                tag_str,
+                                0.0,
+                                TextFormat {
+                                    font_id: font_id.clone(),
+                                    color: theme::TEXT_DIM,
+                                    ..Default::default()
+                                },
+                            );
+                        }
 
-                            let button = egui::Button::new(job)
-                                .small()
-                                .fill(Color32::TRANSPARENT)
-                                .stroke(egui::Stroke::new(1.0, stroke_color));
+                        let res = egui::Frame::none()
+                            .stroke(egui::Stroke::new(1.0, theme::BORDER_LIGHT))
+                            .inner_margin(egui::Margin::symmetric(7.0, 2.0))
+                            .show(ui, |ui| {
+                                ui.label(job);
+                            })
+                            .response;
 
-                            let res = if let Some(hover_str) = hover_str {
-                                ui.add_enabled(false, button)
-                                    .on_disabled_hover_text(hover_str)
-                            } else {
-                                ui.add_enabled(false, button)
-                            };
+                        if is_match && self.scroll_to_match {
+                            res.scroll_to_me(None);
+                            ctx.scroll_to_match = false;
+                        }
+                    };
 
-                            if is_match && self.scroll_to_match {
-                                res.scroll_to_me(None);
-                                ctx.scroll_to_match = false;
-                            }
-                        };
+                    let mk_badge = |ui: &mut Ui,
+                                    letter: &str,
+                                    text: Color32,
+                                    border: Color32,
+                                    lead: &str,
+                                    body: &str| {
+                        let (rect, res) =
+                            ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                        if ui.is_rect_visible(rect) {
+                            ui.painter()
+                                .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
+                            glyph_centered(ui, rect, letter, 11.0, text);
+                        }
+                        res.on_hover_ui(|ui| {
+                            ui.set_max_width(260.);
+                            ui.label(RichText::new(lead).strong().color(theme::TEXT_BRIGHT));
+                            ui.label(RichText::new(body).color(theme::TEXT));
+                        });
+                    };
 
                     match approval_status {
-                        ApprovalStatus::Verified => {
-                            mk_searchable_modio_tag(
-                                "V",
-                                ui,
-                                Some(theme::OK),
-                                Some("Verified: no gameplay changes. Safe for normal progression."),
-                            );
-                        }
-                        ApprovalStatus::Approved => {
-                            mk_searchable_modio_tag(
-                                "A",
-                                ui,
-                                Some(theme::WARN),
-                                Some("Approved: changes gameplay. Progression still counts."),
-                            );
-                        }
-                        ApprovalStatus::Sandbox => {
-                            mk_searchable_modio_tag(
-                                "S",
-                                ui,
-                                Some(theme::ERR),
-                                Some("Sandbox: with the official mod manager this category disables progression. Loaded through this app it has no such effect."),
-                            );
-                        }
+                        ApprovalStatus::Verified => mk_badge(
+                            ui,
+                            "V",
+                            theme::OK,
+                            theme::OK,
+                            "Verified.",
+                            "No gameplay changes. Safe for normal progression.",
+                        ),
+                        ApprovalStatus::Approved => mk_badge(
+                            ui,
+                            "A",
+                            theme::WARN,
+                            theme::WARN,
+                            "Approved.",
+                            "Changes gameplay. Progression still counts.",
+                        ),
+                        ApprovalStatus::Sandbox => mk_badge(
+                            ui,
+                            "S",
+                            theme::ERR,
+                            theme::ERR,
+                            "Sandbox.",
+                            "With the official mod manager this category disables progression. Loaded through this app it has no such effect.",
+                        ),
                     }
 
                     match required_status {
-                        RequiredStatus::RequiredByAll => {
-                            mk_searchable_modio_tag(
-                                "R",
-                                ui,
-                                Some(theme::TEXT),
-                                Some("Everyone in the lobby needs this mod for it to work correctly"),
-                            );
-                        }
+                        RequiredStatus::RequiredByAll => mk_badge(
+                            ui,
+                            "R",
+                            theme::TEXT,
+                            theme::TEXT_FAINT,
+                            "Required by all.",
+                            "Everyone in the lobby needs this mod for it to work correctly.",
+                        ),
                         RequiredStatus::Optional => {}
                     }
 
                     if *qol {
-                        mk_searchable_modio_tag("QOL", ui, None, None);
+                        mk_chip("QOL", ui);
                     }
                     if *gameplay {
-                        mk_searchable_modio_tag("GAMEPLAY", ui, None, None);
+                        mk_chip("GAMEPLAY", ui);
                     }
                     if *audio {
-                        mk_searchable_modio_tag("AUDIO", ui, None, None);
+                        mk_chip("AUDIO", ui);
                     }
                     if *visual {
-                        mk_searchable_modio_tag("VISUAL", ui, None, None);
+                        mk_chip("VISUAL", ui);
                     }
                     if *framework {
-                        mk_searchable_modio_tag("FRAMEWORK", ui, None, None);
+                        mk_chip("FRAMEWORK", ui);
                     }
                 }
             };
@@ -282,7 +296,11 @@ impl App {
                     let mut job = LayoutJob::default();
                     let mut is_match = false;
                     let default = TextFormat {
-                        color: theme::TEXT_BRIGHT,
+                        color: if mc.enabled {
+                            theme::TEXT_BRIGHT
+                        } else {
+                            theme::TEXT_BY
+                        },
                         ..Default::default()
                     };
                     if !self.search_string.is_empty() {
@@ -303,57 +321,71 @@ impl App {
                         job.append(&info.name, 0.0, default);
                     }
 
-                    let res = ui
-                        .hyperlink_to(job, &mc.spec.url)
-                        .on_hover_text_at_pointer("Open the mod page in your browser");
-                    res.context_menu(|ui| {
-                        if ui.button("Copy link").clicked() {
-                            ui.output_mut(|o| o.copied_text = mc.spec.url.to_owned());
-                            ui.close_menu();
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.horizontal(|ui| {
+                            let res = ui
+                                .hyperlink_to(job, &mc.spec.url)
+                                .on_hover_text_at_pointer("Open the mod page in your browser");
+                            res.context_menu(|ui| {
+                                if ui.button("Copy link").clicked() {
+                                    ui.output_mut(|o| o.copied_text = mc.spec.url.to_owned());
+                                    ui.close_menu();
+                                }
+                            });
+
+                            if is_match && self.scroll_to_match {
+                                res.scroll_to_me(None);
+                                ctx.scroll_to_match = false;
+                            }
+
+                            if let Some(version) = self.state.store.get_version_name(&mc.spec) {
+                                ui.label(RichText::new(version).color(theme::TEXT_FAINT).size(11.0));
+                            }
+
+                            if mc.priority != 0 {
+                                let color = if mc.priority > 0 { theme::OK } else { theme::ERR };
+                                ui.label(
+                                    RichText::new(format!("P{}", mc.priority))
+                                        .color(color)
+                                        .small(),
+                                )
+                                .on_hover_text(
+                                    "Load priority: in an asset conflict, the mod with the higher value wins. Change it in the row menu.",
+                                );
+                            }
+
+                            let note_key = ModNotes::get_note_key(info);
+                            if let Some(note) = self.state.mod_notes.notes.get(&note_key) {
+                                let max_chars = ((ui.available_width() / (ui.text_style_height(&egui::TextStyle::Body) * 0.6)) as usize).saturating_sub(3).max(5);
+                                let note_sum = note.chars().take(max_chars).collect::<String>();
+                                let note_str = if note.len() > max_chars {
+                                    format!("{}...", note_sum)
+                                } else {
+                                    note_sum
+                                };
+
+                                ui.label(
+                                    egui::RichText::new(note_str)
+                                        .color(theme::TEXT_FAINT)
+                                        .size(11.0)
+                                        .italics(),
+                                )
+                                .on_hover_text(note);
+                            }
+                        });
+
+                        if info.provider == "file" {
+                            let file_name = std::path::Path::new(&mc.spec.url)
+                                .file_name()
+                                .map(|f| f.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            ui.label(RichText::new(file_name).color(theme::TEXT_BY).size(11.0));
                         }
                     });
 
-                    if is_match && self.scroll_to_match {
-                        res.scroll_to_me(None);
-                        ctx.scroll_to_match = false;
-                    }
-
-                    if let Some(version) = self.state.store.get_version_name(&mc.spec) {
-                        ui.label(RichText::new(version).color(theme::TEXT_DIM).small());
-                    }
-
-                    if mc.priority != 0 {
-                        let color = if mc.priority > 0 { theme::OK } else { theme::ERR };
-                        ui.label(
-                            RichText::new(format!("P{}", mc.priority))
-                                .color(color)
-                                .small(),
-                        )
-                        .on_hover_text(
-                            "Load priority: in an asset conflict, the mod with the higher value wins. Change it in the row menu.",
-                        );
-                    }
-
-                    let note_key = ModNotes::get_note_key(info);
-                    if let Some(note) = self.state.mod_notes.notes.get(&note_key) {
-                        let max_chars = ((ui.available_width() / (ui.text_style_height(&egui::TextStyle::Body) * 0.6)) as usize).saturating_sub(3).max(5);
-                        let note_sum = note.chars().take(max_chars).collect::<String>();
-                        let note_str = if note.len() > max_chars {
-                            format!("{}...", note_sum)
-                        } else {
-                            note_sum
-                        };
-
-                        ui.label(
-                            egui::RichText::new(note_str)
-                                .color(theme::TEXT_DIM)
-                                .italics(),
-                        )
-                        .on_hover_text(note);
-                    }
-
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.menu_button("...", |ui| {
+                        row_menu_button(ui, |ui| {
                             ui.menu_button("Pin version", |ui| {
                                 if ui
                                     .selectable_value(
@@ -425,15 +457,9 @@ impl App {
                                 ctx.btn_remove = Some(row_index);
                                 ui.close_menu();
                             }
-                        })
-                        .response
-                        .on_hover_text_at_pointer("More actions");
+                        });
 
-                        if ui
-                            .button("Note")
-                            .on_hover_text_at_pointer("Your private note for this mod")
-                            .clicked()
-                        {
+                        if note_icon_button(ui, "Your private note for this mod").clicked() {
                             let note_key = ModNotes::get_note_key(info);
                             let current_note = self
                                 .state
@@ -453,9 +479,7 @@ impl App {
                         if let Some(modio_id) = info.modio_id
                             && let Some(modio_provider_params) = self.state.config.provider_parameters.get("modio")
                             && let Some(oauth_token) = modio_provider_params.get("oauth")
-                            && ui
-                                .button("i")
-                                .on_hover_text_at_pointer("Description, changelog and versions")
+                            && icon_button(ui, "i", "Description, changelog and versions")
                                 .clicked()
                         {
                             self.detailed_mod_info_windows.insert(modio_id, WindowDetailedModInfo { info: info.clone() });
@@ -480,7 +504,7 @@ impl App {
                         }
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.menu_button("...", |ui| {
+                        row_menu_button(ui, |ui| {
                             if ui.button("Copy link").clicked() {
                                 ui.output_mut(|o| o.copied_text = mc.spec.url.to_owned());
                                 ui.close_menu();
@@ -492,15 +516,22 @@ impl App {
                                 ctx.btn_remove = Some(row_index);
                                 ui.close_menu();
                             }
-                        })
-                        .response
-                        .on_hover_text_at_pointer("More actions");
+                        });
                     });
                 }
             };
 
             let mut ui_item =
                 |ctx: &mut Ctx, ui: &mut Ui, mc: &mut ModOrGroup, row_index: usize| {
+                    let enabled = match &*mc {
+                        ModOrGroup::Individual(m) => m.enabled,
+                        ModOrGroup::Group { enabled, .. } => *enabled,
+                    };
+                    let (accent_rect, _) =
+                        ui.allocate_exact_size(egui::vec2(3.0, 34.0), egui::Sense::hover());
+                    if enabled {
+                        ui.painter().rect_filled(accent_rect, 0.0, theme::ACCENT);
+                    }
                     match mc {
                         ModOrGroup::Individual(mc) => {
                             ui_mod(ctx, ui, None, row_index, mc);
@@ -548,34 +579,28 @@ impl App {
                     .sorted_by(|a, b| comp((a.1 .0, a.1 .1.as_ref()), (b.1 .0, b.1 .1.as_ref())))
                     .enumerate()
                     .for_each(|(_visual_index, (store_index, item))| {
-                        let enabled = match &*item.0 {
-                            ModOrGroup::Individual(mc) => mc.enabled,
-                            ModOrGroup::Group { enabled, .. } => *enabled,
-                        };
                         let mut frame = egui::Frame::none();
-                        frame.inner_margin = egui::Margin {
-                            left: 8.0,
-                            right: 8.0,
-                            top: 8.0,
-                            bottom: 8.0,
-                        };
-                        frame.fill = theme::PANEL;
+                        frame.inner_margin = egui::Margin::symmetric(12.0, 5.0);
+                        let hover_rect = egui::Rect::from_min_size(
+                            ui.cursor().min,
+                            egui::vec2(ui.available_width(), 44.0),
+                        );
+                        if ui.rect_contains_pointer(hover_rect) {
+                            frame.fill = theme::ROW_HOVER;
+                        }
                         let res = frame.show(ui, |ui| {
                             ui.horizontal(|ui| {
+                                ui.set_min_height(34.0);
+                                ui.spacing_mut().item_spacing.x = 10.0;
                                 ui_item(&mut ctx, ui, item.0, store_index);
                             });
                         });
-                        if enabled {
-                            let rect = res.response.rect;
-                            ui.painter().rect_filled(
-                                egui::Rect::from_min_size(
-                                    rect.left_top(),
-                                    egui::vec2(3.0, rect.height()),
-                                ),
-                                0.0,
-                                theme::ACCENT,
-                            );
-                        }
+                        let rect = res.response.rect;
+                        ui.painter().hline(
+                            rect.min.x..=rect.max.x,
+                            rect.max.y,
+                            egui::Stroke::new(1.0, theme::ROW_LINE),
+                        );
                     });
             } else {
                 let res = egui_dnd::dnd(ui, ui.id())
@@ -583,24 +608,21 @@ impl App {
                     .show(
                         profile.mods.iter_mut().enumerate(),
                         |ui, (_index, item), handle, state| {
-                            let enabled = match &*item {
-                                ModOrGroup::Individual(mc) => mc.enabled,
-                                ModOrGroup::Group { enabled, .. } => *enabled,
-                            };
                             let mut frame = egui::Frame::none();
-                            frame.inner_margin = egui::Margin {
-                                left: 8.0,
-                                right: 8.0,
-                                top: 8.0,
-                                bottom: 8.0,
-                            };
-                            frame.fill = if state.dragged {
-                                theme::CONTROL
-                            } else {
-                                theme::PANEL
-                            };
+                            frame.inner_margin = egui::Margin::symmetric(12.0, 5.0);
+                            let hover_rect = egui::Rect::from_min_size(
+                                ui.cursor().min,
+                                egui::vec2(ui.available_width(), 44.0),
+                            );
+                            if state.dragged {
+                                frame.fill = theme::CONTROL;
+                            } else if ui.rect_contains_pointer(hover_rect) {
+                                frame.fill = theme::ROW_HOVER;
+                            }
                             let res = frame.show(ui, |ui| {
                                 ui.horizontal(|ui| {
+                                    ui.set_min_height(34.0);
+                                    ui.spacing_mut().item_spacing.x = 10.0;
                                     handle.ui(ui, |ui| {
                                         drag_handle_dots(ui);
                                     });
@@ -608,17 +630,12 @@ impl App {
                                     ui_item(&mut ctx, ui, item, state.index);
                                 });
                             });
-                            if enabled {
-                                let rect = res.response.rect;
-                                ui.painter().rect_filled(
-                                    egui::Rect::from_min_size(
-                                        rect.left_top(),
-                                        egui::vec2(3.0, rect.height()),
-                                    ),
-                                    0.0,
-                                    theme::ACCENT,
-                                );
-                            }
+                            let rect = res.response.rect;
+                            ui.painter().hline(
+                                rect.min.x..=rect.max.x,
+                                rect.max.y,
+                                egui::Stroke::new(1.0, theme::ROW_LINE),
+                            );
                         },
                     );
 
@@ -662,7 +679,7 @@ impl App {
         };
 
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.style_mut().spacing.item_spacing.y = 6.0;
+            ui.style_mut().spacing.item_spacing.y = 0.0;
             if let Some(profile) = profiles.get_mut(profile) {
                 ui_profile(ui, profile);
             } else {
@@ -686,6 +703,18 @@ impl App {
     }
 }
 
+// Bahnschrift's line metrics sit high when anchored by Align2::CENTER_CENTER;
+// the offset centers the visible glyphs inside their box.
+fn glyph_centered(ui: &Ui, rect: egui::Rect, text: &str, size: f32, color: Color32) {
+    ui.painter().text(
+        rect.center() + egui::vec2(0.0, size * 0.14),
+        Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(size),
+        color,
+    );
+}
+
 // Drawn directly so no font needs to supply a suitable glyph.
 fn drag_handle_dots(ui: &mut Ui) {
     let (rect, _response) = ui.allocate_exact_size(egui::vec2(12.0, 26.0), egui::Sense::hover());
@@ -696,27 +725,81 @@ fn drag_handle_dots(ui: &mut Ui) {
                     rect.center().x - 2.5 + col as f32 * 5.0,
                     rect.center().y - 7.0 + row as f32 * 7.0,
                 );
-                ui.painter().circle_filled(pos, 1.4, theme::TEXT_DIM);
+                ui.painter().circle_filled(pos, 1.4, theme::KNOB_OFF);
             }
         }
     }
 }
 
 fn thumb_tile(ui: &mut Ui, label: &str, hover: &str) {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(46.0, 26.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(56.0, 32.0), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
-        ui.painter().rect_filled(rect, 0.0, theme::CONTROL);
+        ui.painter().rect_filled(rect, 0.0, theme::TILE);
         ui.painter()
-            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::BORDER_LIGHT));
-        ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            label,
-            egui::FontId::proportional(9.0),
-            theme::TEXT_DIM,
-        );
+            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::BORDER));
+        glyph_centered(ui, rect, label, 10.0, theme::TEXT_FAINT);
     }
     response.on_hover_text(hover);
+}
+
+fn icon_button(ui: &mut Ui, glyph: &str, hover: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let (border, color) = if response.hovered() {
+            (theme::ACCENT, theme::ACCENT)
+        } else {
+            (theme::BORDER_LIGHT, theme::TEXT_DIM)
+        };
+        ui.painter()
+            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
+        glyph_centered(ui, rect, glyph, 11.0, color);
+    }
+    response.on_hover_text_at_pointer(hover)
+}
+
+// Drawn directly so no font needs to supply a pencil glyph.
+fn note_icon_button(ui: &mut Ui, hover: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let (border, color) = if response.hovered() {
+            (theme::ACCENT, theme::ACCENT)
+        } else {
+            (theme::BORDER_LIGHT, theme::TEXT_DIM)
+        };
+        ui.painter()
+            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
+        let c = rect.center();
+        ui.painter().line_segment(
+            [c + egui::vec2(-1.0, 1.0), c + egui::vec2(3.5, -3.5)],
+            egui::Stroke::new(2.0, color),
+        );
+        ui.painter().add(egui::Shape::convex_polygon(
+            vec![
+                c + egui::vec2(-3.5, 3.5),
+                c + egui::vec2(-2.0, 1.0),
+                c + egui::vec2(-1.0, 2.0),
+            ],
+            color,
+            egui::Stroke::NONE,
+        ));
+    }
+    response.on_hover_text_at_pointer(hover)
+}
+
+fn row_menu_button(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    ui.scope(|ui| {
+        let v = ui.visuals_mut();
+        v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+        v.widgets.inactive.fg_stroke.color = theme::TEXT_FAINT;
+        v.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
+        v.widgets.hovered.bg_stroke = egui::Stroke::NONE;
+        v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
+        v.widgets.active.bg_stroke = egui::Stroke::NONE;
+        ui.menu_button(RichText::new("...").size(14.0), content)
+            .response
+            .on_hover_text_at_pointer("More actions");
+    });
 }
 
 fn sort_mods(

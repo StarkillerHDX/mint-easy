@@ -4,7 +4,6 @@ use super::{colors, custom_popup_above_or_below_widget, is_committed};
 
 use eframe::egui::{self, RichText};
 use eframe::epaint::Color32;
-use titlecase::Titlecase;
 
 use crate::state::{ModData_v0_2_0 as ModData, ModProfile_v0_2_0 as ModProfile};
 
@@ -87,15 +86,22 @@ where
 {
     let mut modified = false;
     ui.push_id(name, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(format!("{name}").titlecase());
+        // fixed row height so mixed-height children all center against the same box
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), 31.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+            ui.label(RichText::new(name.to_uppercase()).color(super::theme::TEXT_DIM));
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((active, total)) = mod_count {
                     ui.horizontal(|ui| {
-                        ui.set_width(60.);
-                        ui.label(format!("Active: {}", active))
-                            .on_hover_text(format!("Active mods: {}/{}", active, total));
+                        ui.set_width(80.);
+                        ui.label(
+                            RichText::new(format!("ACTIVE: {}", active))
+                                .color(super::theme::ACCENT),
+                        )
+                        .on_hover_text(format!("Active mods: {}/{}", active, total));
                     });
                     ui.add_space(16.);
                 }
