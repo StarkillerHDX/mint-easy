@@ -20,7 +20,7 @@ use std::{
 };
 
 use anyhow::{anyhow, Context, Result};
-use eframe::egui::{Button, CollapsingHeader, Label, RichText, Visuals};
+use eframe::egui::{CollapsingHeader, Label, RichText, Visuals};
 use eframe::epaint::Vec2;
 use eframe::{
     egui::{self, FontSelection, Layout, TextFormat, Ui},
@@ -133,9 +133,6 @@ impl SortBy {
     }
 }
 
-const FOLDER_LOGO_PNG: &[u8] = include_bytes!("../../assets/folder.png");
-const HTTP_LOGO_PNG: &[u8] = include_bytes!("../../assets/globe.png");
-const MODIO_LOGO_PNG: &[u8] = include_bytes!("../../assets/modio-cog-blue.png");
 const HEADER_PNG: &[u8] = include_bytes!("../../assets/header.png");
 
 pub struct App {
@@ -156,9 +153,6 @@ pub struct App {
     settings_window: Option<WindowSettings>,
     about_window: Option<WindowAbout>,
     notes_window: HashMap<String, WindowNotes>,
-    folder_texture_handle: Option<egui::TextureHandle>,
-    http_texture_handle: Option<egui::TextureHandle>,
-    modio_texture_handle: Option<egui::TextureHandle>,
     header_texture_handle: Option<egui::TextureHandle>,
     last_action: Option<LastAction>,
     open_profiles: HashSet<String>,
@@ -255,9 +249,6 @@ impl App {
             settings_window: None,
             about_window: None,
             notes_window: HashMap::default(),
-            folder_texture_handle: None,
-            http_texture_handle: None,
-            modio_texture_handle: None,
             header_texture_handle: None,
             last_action: None,
             open_profiles: Default::default(),
@@ -360,7 +351,7 @@ impl eframe::App for App {
                     |ui| {
                         if let Some(args) = &self.args {
                             if ui
-                                .button("Launch game")
+                                .button("LAUNCH GAME")
                                 .on_hover_ui(|ui| {
                                     for arg in args {
                                         ui.label(arg);
@@ -381,11 +372,14 @@ impl eframe::App for App {
 
                         ui.add_enabled_ui(self.state.config.drg_pak_path.is_some(), |ui| {
                             let mut button = ui
-                                .button("Apply changes")
-                                .on_hover_text("Install the DLL hook inside the game folder and regenerate mod bundle");
+                                .add(egui::Button::new(
+                                    RichText::new("APPLY CHANGES").color(Color32::BLACK).strong(),
+                                )
+                                .fill(theme::ACCENT))
+                                .on_hover_text("Write the enabled mods into the game. Run this after every change.");
                             if self.state.config.drg_pak_path.is_none() {
                                 button = button
-                                    .on_disabled_hover_text("Game not found. Configure it in the settings menu.");
+                                    .on_disabled_hover_text("Game not found. Set the game folder in the settings.");
                             }
 
                             if button.clicked() {
@@ -417,13 +411,21 @@ impl eframe::App for App {
                             }
                         });
 
+                        if ui
+                            .button("CHECK UPDATES")
+                            .on_hover_text("Ask mod.io for new versions of your mods and download them")
+                            .clicked()
+                        {
+                            message::UpdateCache::send(self);
+                        }
+
                         ui.add_enabled_ui(self.state.config.drg_pak_path.is_some(), |ui| {
                             let mut button = ui
-                                .button("Uninstall hook and mods")
-                                .on_hover_text("Remove the DLL hook and mod bundle from the game folder");
+                                .button("UNINSTALL ALL")
+                                .on_hover_text("Remove all mods from the game folder. Your profiles and downloads stay.");
                             if self.state.config.drg_pak_path.is_none() {
                                 button = button
-                                    .on_disabled_hover_text("Game not found. Configure it in the settings menu.");
+                                    .on_disabled_hover_text("Game not found. Set the game folder in the settings.");
                             }
                             if button.clicked() {
                                 self.last_action = None;
@@ -457,13 +459,6 @@ impl eframe::App for App {
                             }
                         });
 
-                        if ui
-                            .button("Update cache")
-                            .on_hover_text("Check all mods for updates and update the local cache")
-                            .clicked()
-                        {
-                            message::UpdateCache::send(self);
-                        }
                     },
                 );
                 if self.integrate_rid.is_some() {
@@ -479,8 +474,8 @@ impl eframe::App for App {
                     ui.spinner();
                 }
                 if ui
-                    .button("Lint mods")
-                    .on_hover_text("Lint mods in the current profile")
+                    .button("CHECK MODS")
+                    .on_hover_text("Scan this profile for mod conflicts and broken files")
                     .clicked()
                 {
                     self.lints_toggle_window = Some(WindowLintsToggle);
@@ -501,27 +496,17 @@ impl eframe::App for App {
                 }
                 ui.with_layout(egui::Layout::left_to_right(Align::TOP), |ui| {
                     if let Some(last_action) = &self.last_action {
-                        let msg = match &last_action.status {
-                            LastActionStatus::Success(msg) => {
-                                ui.label(
-                                    egui::RichText::new(" STATUS ")
-                                        .color(Color32::BLACK)
-                                        .background_color(Color32::LIGHT_GREEN),
-                                );
-                                msg
-                            }
-                            LastActionStatus::Failure(msg) => {
-                                ui.label(
-                                    egui::RichText::new(" STATUS ")
-                                        .color(Color32::BLACK)
-                                        .background_color(Color32::LIGHT_RED),
-                                );
-                                msg
-                            }
+                        let (color, msg) = match &last_action.status {
+                            LastActionStatus::Success(msg) => (theme::OK, msg),
+                            LastActionStatus::Failure(msg) => (theme::ERR, msg),
                         };
 
                         ui.ctx().request_repaint(); // for continuously updating time
-                        ui.label(format!("({}): {}", last_action.timeago(), msg));
+                        ui.label(RichText::new(msg).color(color));
+                        ui.label(
+                            RichText::new(format!("({})", last_action.timeago()))
+                                .color(theme::TEXT_DIM),
+                        );
                     }
                 });
             });
@@ -536,8 +521,10 @@ impl eframe::App for App {
 
             let buttons = |ui: &mut Ui, mod_data: &mut ModData| {
                 if ui
-                    .button("\u{1F4CB}")
-                    .on_hover_text_at_pointer("Copy profile mods")
+                    .button("Copy list")
+                    .on_hover_text_at_pointer(
+                        "Copy the enabled mods as a list of links, e.g. to share with your team",
+                    )
                     .clicked()
                 {
                     let mut mods = Vec::new();
@@ -584,33 +571,67 @@ impl eframe::App for App {
             ui.separator();
 
             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
+                // search, rightmost
+                let search_string = &mut self.search_string;
+                let lower = search_string.to_lowercase();
+                let any_matches = self.state.mod_data.any_mod(&active_profile, |mc, _| {
+                    self.state
+                        .store
+                        .get_mod_info(&mc.spec)
+                        .map(|i| i.name.to_lowercase().contains(&lower))
+                        .unwrap_or(false)
+                });
+
+                let mut text_edit = egui::TextEdit::singleline(search_string)
+                    .hint_text("Search")
+                    .desired_width(180.);
+                if !any_matches {
+                    text_edit = text_edit.text_color(ui.visuals().error_fg_color);
+                }
+                let res = ui.add(text_edit);
+                if res.changed() {
+                    self.scroll_to_match = true;
+                }
+                if res.lost_focus()
+                    && ui.input(|i| {
+                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)
+                    })
+                {
+                    *search_string = String::new();
+                    self.scroll_to_match = false;
+                } else if self.focus_search {
+                    res.request_focus();
+                    self.focus_search = false;
+                }
+
                 if self.resolve_mod_rid.is_some() {
                     ui.spinner();
                 }
-                ui.with_layout(ui.layout().with_main_justify(true), |ui| {
-                    // define multiline layouter to be able to show multiple lines in a single line widget
-                    let font_id = FontSelection::default().resolve(ui.style());
-                    let text_color = ui.visuals().widgets.inactive.text_color();
-                    let mut multiline_layouter = move |ui: &Ui, text: &str, wrap_width: f32| {
-                        let layout_job = LayoutJob::simple(
-                            text.to_string(),
-                            font_id.clone(),
-                            text_color,
-                            wrap_width,
-                        );
-                        ui.fonts(|f| f.layout_job(layout_job))
-                    };
 
-                    let resolve = ui.add_enabled(
-                        self.resolve_mod_rid.is_none(),
-                        egui::TextEdit::singleline(&mut self.resolve_mod)
-                            .layouter(&mut multiline_layouter)
-                            .hint_text("Add mod..."),
+                // add-mod box fills the remaining width
+                // define multiline layouter to be able to show multiple lines in a single line widget
+                let font_id = FontSelection::default().resolve(ui.style());
+                let text_color = ui.visuals().widgets.inactive.text_color();
+                let mut multiline_layouter = move |ui: &Ui, text: &str, wrap_width: f32| {
+                    let layout_job = LayoutJob::simple(
+                        text.to_string(),
+                        font_id.clone(),
+                        text_color,
+                        wrap_width,
                     );
-                    if is_committed(&resolve) {
-                        message::ResolveMods::send(self, ctx, self.parse_mods(), false);
-                    }
-                });
+                    ui.fonts(|f| f.layout_job(layout_job))
+                };
+
+                let resolve = ui.add_enabled(
+                    self.resolve_mod_rid.is_none(),
+                    egui::TextEdit::singleline(&mut self.resolve_mod)
+                        .layouter(&mut multiline_layouter)
+                        .hint_text("Add a mod: paste a mod.io link or drop .pak files here")
+                        .desired_width(ui.available_width()),
+                );
+                if is_committed(&resolve) {
+                    message::ResolveMods::send(self, ctx, self.parse_mods(), false);
+                }
             });
             ui.add_space(6.);
 
@@ -675,39 +696,6 @@ impl eframe::App for App {
                         });
                 });
 
-                ui.add_space(16.);
-                // TODO: actually implement mod groups.
-                let search_string = &mut self.search_string;
-                let lower = search_string.to_lowercase();
-                let any_matches = self.state.mod_data.any_mod(&profile, |mc, _| {
-                    self.state
-                        .store
-                        .get_mod_info(&mc.spec)
-                        .map(|i| i.name.to_lowercase().contains(&lower))
-                        .unwrap_or(false)
-                });
-
-                let mut text_edit = egui::TextEdit::singleline(search_string).hint_text("Search");
-                if !any_matches {
-                    text_edit = text_edit.text_color(ui.visuals().error_fg_color);
-                }
-                let res = ui
-                    .child_ui(ui.max_rect(), egui::Layout::bottom_up(Align::RIGHT))
-                    .add(text_edit);
-                if res.changed() {
-                    self.scroll_to_match = true;
-                }
-                if res.lost_focus()
-                    && ui.input(|i| {
-                        i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)
-                    })
-                {
-                    *search_string = String::new();
-                    self.scroll_to_match = false;
-                } else if self.focus_search {
-                    res.request_focus();
-                    self.focus_search = false;
-                }
             });
             ui.add_space(4.);
 

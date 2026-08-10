@@ -16,13 +16,33 @@ fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         let how_on = ui.ctx().animate_bool(response.id, *on);
         let visuals = ui.style().interact_selectable(&response, *on);
         let rect = rect.expand(visuals.expansion);
-        let radius = 0.5 * rect.height();
-        ui.painter()
-            .rect(rect, radius, visuals.bg_fill, visuals.bg_stroke);
-        let circle_x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);
-        let center = egui::pos2(circle_x, rect.center().y);
-        ui.painter()
-            .circle(center, 0.75 * radius, visuals.bg_fill, visuals.fg_stroke);
+        // sharp rectangular track and knob per the DRG theme; accent fill when on
+        let track = if *on {
+            super::theme::ACCENT
+        } else {
+            super::theme::CONTROL
+        };
+        ui.painter().rect(
+            rect,
+            0.0,
+            track,
+            egui::Stroke::new(1.0, super::theme::BORDER_LIGHT),
+        );
+        let knob_w = rect.height() * 0.6;
+        let x = egui::lerp(
+            (rect.left() + 2.0 + knob_w / 2.0)..=(rect.right() - 2.0 - knob_w / 2.0),
+            how_on,
+        );
+        let knob = egui::Rect::from_center_size(
+            egui::pos2(x, rect.center().y),
+            egui::vec2(knob_w, rect.height() - 4.0),
+        );
+        let knob_color = if *on {
+            super::theme::BG
+        } else {
+            super::theme::TEXT_DIM
+        };
+        ui.painter().rect_filled(knob, 0.0, knob_color);
     }
 
     response

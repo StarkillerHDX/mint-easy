@@ -13,10 +13,8 @@ pub(super) const BORDER: Color32 = Color32::from_rgb(0x2e, 0x2a, 0x25);
 pub(super) const BORDER_LIGHT: Color32 = Color32::from_rgb(0x3a, 0x35, 0x2e);
 pub(super) const TEXT: Color32 = Color32::from_rgb(0xd8, 0xd3, 0xcb);
 pub(super) const TEXT_BRIGHT: Color32 = Color32::from_rgb(0xee, 0xe9, 0xe1);
-#[allow(dead_code)]
 pub(super) const TEXT_DIM: Color32 = Color32::from_rgb(0x9a, 0x94, 0x8c);
 pub(super) const ACCENT: Color32 = Color32::from_rgb(0xf7, 0xa0, 0x1f);
-#[allow(dead_code)]
 pub(super) const OK: Color32 = Color32::from_rgb(0x7f, 0xbf, 0x6a);
 pub(super) const WARN: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x50);
 pub(super) const ERR: Color32 = Color32::from_rgb(0xe0, 0x6a, 0x50);
