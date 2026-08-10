@@ -4,6 +4,7 @@ mod message;
 mod mod_list;
 mod named_combobox;
 mod request_counter;
+mod theme;
 mod toggle_switch;
 
 //#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // hide console window on Windows in release
@@ -104,7 +105,7 @@ impl GuiTheme {
     fn visuals(self) -> Visuals {
         match self {
             GuiTheme::Light => Visuals::light(),
-            GuiTheme::Dark => Visuals::dark(),
+            GuiTheme::Dark => theme::visuals(),
         }
     }
 }
@@ -138,7 +139,6 @@ const MODIO_LOGO_PNG: &[u8] = include_bytes!("../../assets/modio-cog-blue.png");
 const HEADER_PNG: &[u8] = include_bytes!("../../assets/header.png");
 
 pub struct App {
-    default_visuals: Visuals,
     args: Option<Vec<String>>,
     tx: Sender<message::Message>,
     rx: Receiver<message::Message>,
@@ -228,7 +228,7 @@ enum LastActionStatus {
 
 impl App {
     fn new(cc: &eframe::CreationContext, dirs: Dirs, args: Option<Vec<String>>) -> Result<Self> {
-        Self::set_custom_fonts(&cc.egui_ctx);
+        theme::install_fonts(&cc.egui_ctx);
 
         cc.egui_ctx.style_mut(|style| {
             style.interaction.selectable_labels = false;
@@ -238,11 +238,6 @@ impl App {
         let state = State::init(dirs)?;
 
         Ok(Self {
-            default_visuals: cc
-                .integration_info
-                .system_theme
-                .map(|t| t.egui_visuals())
-                .unwrap_or_default(),
             args,
             tx,
             rx,
@@ -277,31 +272,6 @@ impl App {
             fetch_mod_details_rid: HashMap::default(),
             mod_details_thumbnail_texture_handle: HashMap::default(),
         })
-    }
-
-    fn set_custom_fonts(ctx: &egui::Context) {
-        let mut fonts = egui::FontDefinitions::default();
-
-        fonts.font_data.insert(
-            "my_font".to_owned(),
-            egui::FontData::from_static(include_bytes!(
-                "../../assets/NotoSansSC-Light.ttf"
-            )),
-        );
-
-        fonts
-            .families
-            .entry(egui::FontFamily::Proportional)
-            .or_default()
-            .insert(0, "my_font".to_owned());
-
-        fonts
-            .families
-            .entry(egui::FontFamily::Monospace)
-            .or_default()
-            .insert(0, "my_font".to_owned());
-
-        ctx.set_fonts(fonts);
     }
 
     fn parse_mods(&self) -> Vec<ModSpecification> {
@@ -349,7 +319,7 @@ impl eframe::App for App {
                     .config
                     .gui_theme
                     .map(GuiTheme::visuals)
-                    .unwrap_or_else(|| self.default_visuals.clone()),
+                    .unwrap_or_else(theme::visuals),
             );
         }
 

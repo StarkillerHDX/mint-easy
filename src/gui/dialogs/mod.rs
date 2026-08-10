@@ -296,7 +296,7 @@ impl App {
                                             ui.selectable_value(&mut config.gui_theme, Some(GuiTheme::Dark), "Dark").changed() ||
                                             ui.selectable_value(&mut config.gui_theme, None, "System").changed();
                                         if changed {
-                                            ctx.set_visuals(config.gui_theme.map(GuiTheme::visuals).unwrap_or_else(|| self.default_visuals.clone()));
+                                            ctx.set_visuals(config.gui_theme.map(GuiTheme::visuals).unwrap_or_else(theme::visuals));
                                             config.save().unwrap();
                                         }
                                     });
