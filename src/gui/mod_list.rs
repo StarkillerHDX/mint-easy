@@ -203,7 +203,10 @@ impl App {
                 }
 
                 if ui
-                    .add(toggle_switch(&mut mc.enabled))
+                    .add(toggle_switch_keyed(
+                        egui::Id::new(("toggle-anim", &mc.spec.url)),
+                        &mut mc.enabled,
+                    ))
                     .on_hover_text_at_pointer("Enabled?")
                     .changed()
                 {
@@ -242,13 +245,65 @@ impl App {
                 }
 
                 if let Some(info) = &info {
-                    let (tile_label, tile_hover) = match info.provider {
-                        "modio" => ("IMG", "From mod.io"),
-                        "http" => ("WEB", "Direct download from a website"),
-                        "file" => ("PAK", "Local file"),
-                        _ => ("?", "Unknown source"),
-                    };
-                    thumb_tile(ui, tile_label, tile_hover);
+                    let mut drew_thumb = false;
+                    if let Some(modio_id) = info.modio_id {
+                        if let Some(texture) = self.thumbnail_textures.get(&modio_id) {
+                            ui.add(
+                                egui::Image::new(texture)
+                                    .fit_to_exact_size(egui::vec2(56.0, 32.0)),
+                            )
+                            .on_hover_text("From mod.io");
+                            drew_thumb = true;
+                        } else if let Some(bytes) = self.thumbnail_bytes.remove(&modio_id) {
+                            if let Ok(image) = image::load_from_memory(&bytes) {
+                                let size = [image.width() as _, image.height() as _];
+                                let rgba = image.to_rgba8();
+                                let color_image = egui::ColorImage::from_rgba_unmultiplied(
+                                    size,
+                                    rgba.as_flat_samples().as_slice(),
+                                );
+                                let texture = ui.ctx().load_texture(
+                                    format!("thumb-{modio_id}"),
+                                    color_image,
+                                    Default::default(),
+                                );
+                                ui.add(
+                                    egui::Image::new(&texture)
+                                        .fit_to_exact_size(egui::vec2(56.0, 32.0)),
+                                )
+                                .on_hover_text("From mod.io");
+                                self.thumbnail_textures.insert(modio_id, texture);
+                                drew_thumb = true;
+                            } else {
+                                self.thumbnail_failed.insert(modio_id);
+                            }
+                        } else if !self.thumbnail_failed.contains(&modio_id)
+                            && !self.fetch_thumbnail_rid.contains_key(&modio_id)
+                        {
+                            if let Some(url) = &info.modio_logo_thumb {
+                                self.fetch_thumbnail_rid.insert(
+                                    modio_id,
+                                    message::FetchThumbnail::send(
+                                        &mut self.request_counter,
+                                        ui.ctx(),
+                                        self.tx.clone(),
+                                        self.state.dirs.cache_dir.clone(),
+                                        modio_id,
+                                        url.clone(),
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    if !drew_thumb {
+                        let (tile_label, tile_hover) = match info.provider {
+                            "modio" => ("IMG", "From mod.io"),
+                            "http" => ("WEB", "Direct download from a website"),
+                            "file" => ("PAK", "Local file"),
+                            _ => ("?", "Unknown source"),
+                        };
+                        thumb_tile(ui, tile_label, tile_hover);
+                    }
 
                     if mc.enabled {
                         let is_duplicate = enabled_specs.iter().any(|(i, spec)| {
@@ -375,7 +430,13 @@ impl App {
                             }
                         });
 
-                        if info.provider == "file" {
+                        if let Some(author) = &info.author {
+                            ui.label(
+                                RichText::new(format!("By: {author}"))
+                                    .color(theme::TEXT_BY)
+                                    .size(11.0),
+                            );
+                        } else if info.provider == "file" {
                             let file_name = std::path::Path::new(&mc.spec.url)
                                 .file_name()
                                 .map(|f| f.to_string_lossy().into_owned())
@@ -541,7 +602,10 @@ impl App {
                             enabled,
                         } => {
                             if ui
-                                .add(toggle_switch(enabled))
+                                .add(toggle_switch_keyed(
+                                    egui::Id::new(("toggle-anim", &group_name)),
+                                    enabled,
+                                ))
                                 .on_hover_text_at_pointer("Enabled?")
                                 .changed()
                             {

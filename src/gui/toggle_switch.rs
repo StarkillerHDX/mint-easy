@@ -3,7 +3,7 @@
 
 use eframe::egui;
 
-fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+fn toggle_ui(ui: &mut egui::Ui, on: &mut bool, anim_id: Option<egui::Id>) -> egui::Response {
     let (rect, mut response) =
         ui.allocate_exact_size(egui::vec2(34.0, 18.0), egui::Sense::click());
     if response.clicked() {
@@ -13,7 +13,11 @@ fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, *on, ""));
 
     if ui.is_rect_visible(rect) {
-        let how_on = ui.ctx().animate_bool(response.id, *on);
+        // response.id is positional; reorderable rows pass an item-stable id instead
+        // so the knob animation state follows the item
+        let how_on = ui
+            .ctx()
+            .animate_bool(anim_id.unwrap_or(response.id), *on);
         let (track, border, knob_color) = if *on {
             (
                 super::theme::ACCENT_FAINT,
@@ -42,5 +46,10 @@ fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 
 #[allow(clippy::needless_pass_by_ref_mut)]
 pub fn toggle_switch(on: &mut bool) -> impl egui::Widget + '_ {
-    move |ui: &mut egui::Ui| toggle_ui(ui, on)
+    move |ui: &mut egui::Ui| toggle_ui(ui, on, None)
+}
+
+#[allow(clippy::needless_pass_by_ref_mut)]
+pub fn toggle_switch_keyed(anim_id: egui::Id, on: &mut bool) -> impl egui::Widget + '_ {
+    move |ui: &mut egui::Ui| toggle_ui(ui, on, Some(anim_id))
 }

@@ -53,7 +53,7 @@ use request_counter::{RequestCounter, RequestID};
 
 use self::dialogs::*;
 use self::message::ModDetails;
-use self::toggle_switch::toggle_switch;
+use self::toggle_switch::{toggle_switch, toggle_switch_keyed};
 
 pub fn gui(dirs: Dirs, args: Option<Vec<String>>) -> Result<()> {
     // Set by automated window captures so test launches do not steal keyboard focus.
@@ -169,6 +169,10 @@ pub struct App {
     mod_details: HashMap<u32, ModDetails>,
     fetch_mod_details_rid: HashMap<u32, MessageHandle<()>>,
     mod_details_thumbnail_texture_handle: HashMap<u32, egui::TextureHandle>,
+    thumbnail_bytes: HashMap<u32, Vec<u8>>,
+    thumbnail_textures: HashMap<u32, egui::TextureHandle>,
+    thumbnail_failed: HashSet<u32>,
+    fetch_thumbnail_rid: HashMap<u32, MessageHandle<()>>,
 }
 
 #[derive(Default)]
@@ -266,6 +270,10 @@ impl App {
             mod_details: HashMap::default(),
             fetch_mod_details_rid: HashMap::default(),
             mod_details_thumbnail_texture_handle: HashMap::default(),
+            thumbnail_bytes: HashMap::default(),
+            thumbnail_textures: HashMap::default(),
+            thumbnail_failed: HashSet::default(),
+            fetch_thumbnail_rid: HashMap::default(),
         })
     }
 
@@ -512,11 +520,25 @@ impl eframe::App for App {
                         };
 
                         ui.ctx().request_repaint(); // for continuously updating time
-                        ui.label(RichText::new(msg).color(color));
-                        ui.label(
-                            RichText::new(format!("({})", last_action.timeago()))
-                                .color(theme::TEXT_DIM),
+                        let mut job = LayoutJob::default();
+                        job.append(
+                            msg,
+                            0.0,
+                            TextFormat {
+                                color,
+                                ..Default::default()
+                            },
                         );
+                        job.append(
+                            &format!("  ({})", last_action.timeago()),
+                            0.0,
+                            TextFormat {
+                                color: theme::TEXT_DIM,
+                                ..Default::default()
+                            },
+                        );
+                        // truncate so long errors cannot bleed into the buttons
+                        ui.add(Label::new(job).truncate(true)).on_hover_text(msg);
                     }
                 });
             });

@@ -105,6 +105,10 @@ pub struct ModioMod {
     latest_modfile: Option<u32>,
     modfiles: Vec<ModioFile>,
     tags: HashSet<String>,
+    #[serde(default)]
+    logo_thumb: Option<String>,
+    #[serde(default)]
+    author: Option<String>,
 }
 impl ModioMod {
     fn new(mod_: modio::mods::Mod, files: Vec<modio::files::File>) -> Self {
@@ -114,6 +118,8 @@ impl ModioMod {
             latest_modfile: mod_.modfile.map(|f| f.id),
             modfiles: files.into_iter().map(ModioFile::new).collect(),
             tags: mod_.tags.into_iter().map(|t| t.name).collect(),
+            logo_thumb: Some(mod_.logo.thumb_320x180.to_string()),
+            author: Some(mod_.submitted_by.username),
         }
     }
 }
@@ -499,6 +505,8 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                 suggested_dependencies: deps,
                 modio_tags: Some(process_modio_tags(&mod_.tags)),
                 modio_id: Some(mod_id),
+                modio_logo_thumb: mod_.logo_thumb,
+                author: mod_.author,
             }))
         } else if let Some(mod_id) = captures.name("mod_id") {
             // only mod ID specified, use latest version (either cached local or remote depending)
@@ -674,11 +682,11 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
     }
 
     async fn update_cache(&self, cache: ProviderCache) -> Result<()> {
-        use futures::stream::{self, StreamExt, TryStreamExt};
+        use futures::stream::{self, StreamExt};
 
         let now = SystemTime::now();
 
-        let (last_update, name_map) = {
+        let (last_update, name_map, missing_meta) = {
             let cache = cache.read().unwrap();
             let Some(prov) = cache.get::<ModioCache>(MODIO_PROVIDER_ID) else {
                 return Ok(()); // no existing mods, nothing to update
@@ -689,6 +697,12 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                     .iter()
                     .map(|(id, mod_)| (*id, mod_.name_id.clone()))
                     .collect::<HashMap<_, _>>(),
+                // entries cached before logo and author existed; refresh them once
+                prov.mods
+                    .iter()
+                    .filter(|(_, mod_)| mod_.logo_thumb.is_none())
+                    .map(|(id, _)| *id)
+                    .collect::<Vec<_>>(),
             )
         };
 
@@ -707,6 +721,30 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
         // TODO most of this is ripped from generic provider code. the resolution process is overly
         // complex and should be redone now that there's a much better understanding of what
         // exactly is required
+        // backfill logo and author for entries cached before those fields existed;
+        // deleted mods are simply absent from the batched lookup and stay untouched
+        if !missing_meta.is_empty() {
+            info!(
+                "backfilling logo and author for {} cached mods",
+                missing_meta.len()
+            );
+            for chunk in missing_meta.chunks(100) {
+                match self.modio.fetch_mods_by_ids(chunk.to_vec()).await {
+                    Ok(mods) => {
+                        let mut lock = cache.write().unwrap();
+                        let c = lock.get_mut::<ModioCache>(MODIO_PROVIDER_ID);
+                        for m in mods {
+                            if let Some(entry) = c.mods.get_mut(&m.id) {
+                                entry.logo_thumb = Some(m.logo.thumb_320x180.to_string());
+                                entry.author = Some(m.submitted_by.username);
+                            }
+                        }
+                    }
+                    Err(e) => warn!("logo backfill failed: {e}"),
+                }
+            }
+        }
+
         let mut to_resolve = mod_ids
             .iter()
             .filter_map(|id| name_map.get(id).map(|name| format_spec(name, *id, None)))
@@ -733,25 +771,36 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             }
         }
 
+        // specs that were already attempted, so a mod that fails to resolve (e.g. deleted
+        // from mod.io) is skipped instead of aborting or looping forever
+        let mut attempted = HashSet::new();
         while !to_resolve.is_empty() {
-            for (u, m) in stream::iter(
-                to_resolve
-                    .iter()
-                    .map(|u| resolve_mod(self, cache.clone(), u.to_owned())),
-            )
+            let batch = to_resolve.drain().collect::<Vec<_>>();
+            attempted.extend(batch.iter().cloned());
+            let results = stream::iter(batch.into_iter().map(|u| {
+                let cache = cache.clone();
+                async move {
+                    let result = resolve_mod(self, cache, u.clone()).await;
+                    (u, result)
+                }
+            }))
             .boxed()
             .buffer_unordered(5)
-            .try_collect::<Vec<_>>()
-            .await?
-            {
-                precise_mod_specs.insert(m.spec.clone());
-                mods_map.insert(u, m);
-                to_resolve.clear();
-                for m in mods_map.values() {
-                    for d in &m.suggested_dependencies {
-                        if !precise_mod_specs.contains(d) {
-                            to_resolve.insert(d.clone());
-                        }
+            .collect::<Vec<_>>()
+            .await;
+            for (u, result) in results {
+                match result {
+                    Ok((u_orig, m)) => {
+                        precise_mod_specs.insert(m.spec.clone());
+                        mods_map.insert(u_orig, m);
+                    }
+                    Err(e) => warn!("skipping mod that failed to update ({}): {e:#}", u.url),
+                }
+            }
+            for m in mods_map.values() {
+                for d in &m.suggested_dependencies {
+                    if !precise_mod_specs.contains(d) && !attempted.contains(d) {
+                        to_resolve.insert(d.clone());
                     }
                 }
             }
@@ -810,6 +859,8 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             suggested_dependencies: deps,
             modio_tags: Some(process_modio_tags(&mod_.tags)),
             modio_id: Some(mod_id),
+            modio_logo_thumb: mod_.logo_thumb.clone(),
+            author: mod_.author.clone(),
         })
     }
 
@@ -944,6 +995,8 @@ mod test {
                             changelog: None,
                         }],
                         tags: HashSet::new(),
+                        logo_thumb: None,
+                        author: None,
                     },
                     dependencies: vec![],
                 },

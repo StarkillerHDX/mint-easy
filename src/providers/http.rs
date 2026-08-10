@@ -92,6 +92,8 @@ impl ModProvider for HttpProvider {
             suggested_dependencies: vec![],
             modio_tags: None,
             modio_id: None,
+            modio_logo_thumb: None,
+            author: None,
         }))
     }
 
@@ -202,6 +204,8 @@ impl ModProvider for HttpProvider {
             suggested_dependencies: vec![],
             modio_tags: None,
             modio_id: None,
+            modio_logo_thumb: None,
+            author: None,
         })
     }
 

@@ -44,6 +44,7 @@ pub enum Message {
     UpdateCache(UpdateCache),
     LintMods(LintMods),
     FetchModDetails(FetchModDetails),
+    FetchThumbnail(FetchThumbnail),
 }
 
 impl Message {
@@ -55,6 +56,7 @@ impl Message {
             Self::UpdateCache(msg) => msg.receive(app),
             Self::LintMods(msg) => msg.receive(app),
             Self::FetchModDetails(msg) => msg.receive(app),
+            Self::FetchThumbnail(msg) => msg.receive(app),
         }
     }
 }
@@ -503,6 +505,88 @@ async fn resolve_async_ordered(
     });
 
     store.fetch_mods_ordered(&urls, update, Some(tx)).await
+}
+
+#[derive(Debug)]
+pub struct FetchThumbnail {
+    rid: RequestID,
+    modio_id: u32,
+    result: Result<Vec<u8>>,
+}
+
+impl FetchThumbnail {
+    pub fn send(
+        rc: &mut RequestCounter,
+        ctx: &egui::Context,
+        tx: Sender<Message>,
+        cache_dir: PathBuf,
+        modio_id: u32,
+        url: String,
+    ) -> MessageHandle<()> {
+        let rid = rc.next();
+        let ctx = ctx.clone();
+        let path = cache_dir.join("thumbs").join(modio_id.to_string());
+
+        async fn req(url: String, path: PathBuf) -> Result<Vec<u8>> {
+            if let Ok(bytes) = tokio::fs::read(&path).await {
+                return Ok(bytes);
+            }
+            // stay polite to the image CDN: one pooled client, few downloads at a time
+            static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+            static LIMIT: std::sync::OnceLock<Arc<tokio::sync::Semaphore>> =
+                std::sync::OnceLock::new();
+            let _permit = LIMIT
+                .get_or_init(|| Arc::new(tokio::sync::Semaphore::new(5)))
+                .clone()
+                .acquire_owned()
+                .await?;
+            let bytes = CLIENT
+                .get_or_init(reqwest::Client::new)
+                .get(&url)
+                .send()
+                .await?
+                .error_for_status()?
+                .bytes()
+                .await?
+                .to_vec();
+            if let Some(parent) = path.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+            tokio::fs::write(&path, &bytes).await?;
+            Ok(bytes)
+        }
+
+        MessageHandle {
+            rid,
+            handle: tokio::task::spawn(async move {
+                let result = req(url, path).await;
+                tx.send(Message::FetchThumbnail(FetchThumbnail {
+                    rid,
+                    modio_id,
+                    result,
+                }))
+                .await
+                .unwrap();
+                ctx.request_repaint();
+            }),
+            state: (),
+        }
+    }
+
+    fn receive(self, app: &mut App) {
+        if app.fetch_thumbnail_rid.get(&self.modio_id).map(|h| h.rid) == Some(self.rid) {
+            app.fetch_thumbnail_rid.remove(&self.modio_id);
+            match self.result {
+                Ok(bytes) => {
+                    app.thumbnail_bytes.insert(self.modio_id, bytes);
+                }
+                Err(e) => {
+                    info!("thumbnail fetch failed for mod {}: {e}", self.modio_id);
+                    app.thumbnail_failed.insert(self.modio_id);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug)]
