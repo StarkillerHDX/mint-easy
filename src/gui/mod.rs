@@ -18,7 +18,7 @@ use std::{
 
 use anyhow::{anyhow, Context, Result};
 use eframe::egui::{Button, CollapsingHeader, Label, RichText, Visuals};
-use eframe::epaint::{Pos2, Vec2};
+use eframe::epaint::Vec2;
 use eframe::{
     egui::{self, FontSelection, Layout, TextFormat, Ui},
     emath::{Align, Align2},
@@ -68,7 +68,7 @@ pub fn gui(dirs: Dirs, args: Option<Vec<String>>) -> Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        &format!("mint-notag {}", env!("CARGO_PKG_VERSION")),
+        &format!("mint-easy {}", env!("CARGO_PKG_VERSION")),
         options,
         Box::new(|cc| Box::new(App::new(cc, dirs, args).unwrap())),
     )
@@ -1733,9 +1733,13 @@ impl App {
                     ui.add_space(10.);
 
                     ui.label("Third-party mod integration tool for Deep Rock Galactic.");
+                    ui.label(format!(
+                        "mint-easy {}, based on mint-notag v0.3.4.",
+                        env!("CARGO_PKG_VERSION")
+                    ));
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label("For more information about this fork, see the ");
+                        ui.label("For more information about the base project, see the ");
                         ui.hyperlink_to("README", "https://github.com/Strappazzon/drg-mint-notag/blob/master/.github/README.md");
                         ui.label(".");
                     });

@@ -16,6 +16,10 @@ use uasset_utils::splice::{
 use crate::get_pak_from_data;
 use crate::providers::ModInfo;
 
+// Version stamped into the integration asset. Tracks the merged mint-notag base, not the
+// mint-easy app version, so integration output stays byte-identical to the upstream base.
+const INTEGRATION_BASE_VERSION: &str = "0.3.4";
+
 use unreal_asset::{
     exports::ExportBaseTrait,
     flags::EObjectFlags,
@@ -1102,7 +1106,7 @@ fn inject_init_actors<R: Read + Seek>(
 
         if let Some((_, p)) = find_struct_property_named(e, "Config") {
             if let Some(Property::StrProperty(version)) = p.value.get_mut(0) {
-                version.value = Some(env!("CARGO_PKG_VERSION").into());
+                version.value = Some(INTEGRATION_BASE_VERSION.into());
             }
             if structs.is_empty() {
                 p.value.remove(1);

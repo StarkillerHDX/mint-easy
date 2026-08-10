@@ -87,7 +87,7 @@ enum Action {
 }
 
 #[derive(Parser, Debug)]
-#[command(author, version)]
+#[command(author, version = concat!(env!("CARGO_PKG_VERSION"), " (based on mint-notag v0.3.4)"))]
 struct Args {
     #[command(subcommand)]
     action: Option<Action>,

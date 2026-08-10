@@ -20,13 +20,17 @@ repak = { git = "https://github.com/trumank/repak", rev = "96410d664ac46c87cf451
 serde = { version = "1.0.195", features = ["derive"] }
 
 [package]
-name = "mint"
+name = "mint-easy"
 repository.workspace = true
 authors.workspace = true
 license.workspace = true
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 build = "src/build.rs"
+
+# Keep the library crate named "mint" so imports and tracing targets match upstream.
+[lib]
+name = "mint"
 
 [features]
 default = ["hook", "oodle"]
