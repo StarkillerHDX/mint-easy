@@ -16,7 +16,6 @@ fn toggle_ui(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
         let how_on = ui.ctx().animate_bool(response.id, *on);
         let visuals = ui.style().interact_selectable(&response, *on);
         let rect = rect.expand(visuals.expansion);
-        // sharp rectangular track and knob per the DRG theme; accent fill when on
         let track = if *on {
             super::theme::ACCENT
         } else {

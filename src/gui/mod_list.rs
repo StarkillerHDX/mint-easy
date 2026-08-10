@@ -63,7 +63,6 @@ impl App {
                     versions: _,
                 }) = info.modio_tags.as_ref()
                 {
-                    // thin outlined badges and chips per the official-menu look
                     let mut mk_searchable_modio_tag =
                         |tag_str: &str,
                          ui: &mut Ui,
@@ -556,9 +555,9 @@ impl App {
                         let mut frame = egui::Frame::none();
                         frame.inner_margin = egui::Margin {
                             left: 8.0,
-                            right: 4.0,
-                            top: 2.0,
-                            bottom: 2.0,
+                            right: 8.0,
+                            top: 8.0,
+                            bottom: 8.0,
                         };
                         frame.fill = theme::PANEL;
                         let res = frame.show(ui, |ui| {
@@ -591,9 +590,9 @@ impl App {
                             let mut frame = egui::Frame::none();
                             frame.inner_margin = egui::Margin {
                                 left: 8.0,
-                                right: 4.0,
-                                top: 2.0,
-                                bottom: 2.0,
+                                right: 8.0,
+                                top: 8.0,
+                                bottom: 8.0,
                             };
                             frame.fill = if state.dragged {
                                 theme::CONTROL
@@ -603,9 +602,7 @@ impl App {
                             let res = frame.show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     handle.ui(ui, |ui| {
-                                        ui.label(
-                                            RichText::new("\u{2630}").color(theme::TEXT_DIM),
-                                        );
+                                        drag_handle_dots(ui);
                                     });
 
                                     ui_item(&mut ctx, ui, item, state.index);
@@ -665,6 +662,7 @@ impl App {
         };
 
         egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.style_mut().spacing.item_spacing.y = 6.0;
             if let Some(profile) = profiles.get_mut(profile) {
                 ui_profile(ui, profile);
             } else {
@@ -688,7 +686,22 @@ impl App {
     }
 }
 
-// Placeholder tile where the mod thumbnail will go (real thumbnails come with M3).
+// Drawn directly so no font needs to supply a suitable glyph.
+fn drag_handle_dots(ui: &mut Ui) {
+    let (rect, _response) = ui.allocate_exact_size(egui::vec2(12.0, 26.0), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        for row in 0..3 {
+            for col in 0..2 {
+                let pos = egui::pos2(
+                    rect.center().x - 2.5 + col as f32 * 5.0,
+                    rect.center().y - 7.0 + row as f32 * 7.0,
+                );
+                ui.painter().circle_filled(pos, 1.4, theme::TEXT_DIM);
+            }
+        }
+    }
+}
+
 fn thumb_tile(ui: &mut Ui, label: &str, hover: &str) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(46.0, 26.0), egui::Sense::hover());
     if ui.is_rect_visible(rect) {

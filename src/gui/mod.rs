@@ -571,7 +571,6 @@ impl eframe::App for App {
             ui.separator();
 
             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
-                // search, rightmost
                 let search_string = &mut self.search_string;
                 let lower = search_string.to_lowercase();
                 let any_matches = self.state.mod_data.any_mod(&active_profile, |mc, _| {
@@ -608,7 +607,6 @@ impl eframe::App for App {
                     ui.spinner();
                 }
 
-                // add-mod box fills the remaining width
                 // define multiline layouter to be able to show multiple lines in a single line widget
                 let font_id = FontSelection::default().resolve(ui.style());
                 let text_color = ui.visuals().widgets.inactive.text_color();

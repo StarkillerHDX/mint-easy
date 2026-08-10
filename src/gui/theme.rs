@@ -1,5 +1,4 @@
-// DRG theme: palette and egui Visuals after the official in-game modding menu look,
-// plus runtime font loading (Bahnschrift with egui-default fallback).
+// DRG theme: color palette, egui Visuals, and font loading for the gui.
 
 use eframe::egui;
 use eframe::epaint::{Color32, Rounding, Stroke};
@@ -69,8 +68,8 @@ pub(super) fn visuals() -> egui::Visuals {
     v
 }
 
-// Bahnschrift is Windows' stock DIN-like face; loaded at runtime because it is not
-// redistributable. Missing file leaves the egui default chain (with Noto CJK) intact.
+// Bahnschrift is not redistributable, so it is read from the system at runtime.
+// If the file is missing, the egui default font chain stays in place.
 pub(super) fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
