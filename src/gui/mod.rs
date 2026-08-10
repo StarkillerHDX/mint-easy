@@ -56,9 +56,12 @@ use self::message::ModDetails;
 use self::toggle_switch::toggle_switch;
 
 pub fn gui(dirs: Dirs, args: Option<Vec<String>>) -> Result<()> {
+    // Set by automated window captures so test launches do not steal keyboard focus.
+    let activate = std::env::var_os("MINT_EASY_INACTIVE_WINDOW").is_none();
     let options = eframe::NativeOptions {
         centered: true,
         viewport: egui::ViewportBuilder::default()
+            .with_active(activate)
             .with_inner_size([900.0, 600.0])
             .with_drag_and_drop(true)
             .with_icon(std::sync::Arc::new(egui::IconData {
