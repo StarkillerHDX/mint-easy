@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::ops::DerefMut;
-use std::time::SystemTime;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -27,7 +26,7 @@ use crate::{
 
 use super::{
     request_counter::{RequestCounter, RequestID},
-    App, GitHubRelease, SpecFetchProgress, WindowProviderParameters,
+    App, SpecFetchProgress, WindowProviderParameters,
 };
 
 #[derive(Debug)]
@@ -43,7 +42,6 @@ pub enum Message {
     Integrate(Integrate),
     FetchModProgress(FetchModProgress),
     UpdateCache(UpdateCache),
-    CheckUpdates(CheckUpdates),
     LintMods(LintMods),
     FetchModDetails(FetchModDetails),
 }
@@ -55,7 +53,6 @@ impl Message {
             Self::Integrate(msg) => msg.receive(app),
             Self::FetchModProgress(msg) => msg.receive(app),
             Self::UpdateCache(msg) => msg.receive(app),
-            Self::CheckUpdates(msg) => msg.receive(app),
             Self::LintMods(msg) => msg.receive(app),
             Self::FetchModDetails(msg) => msg.receive(app),
         }
@@ -312,65 +309,6 @@ impl UpdateCache {
                 },
             }
             app.update_rid = None;
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct CheckUpdates {
-    rid: RequestID,
-    result: Result<GitHubRelease>,
-}
-
-impl CheckUpdates {
-    pub fn send(app: &mut App, ctx: &egui::Context) {
-        let rid = app.request_counter.next();
-        let tx = app.tx.clone();
-        let ctx = ctx.clone();
-
-        async fn req() -> Result<GitHubRelease> {
-            Ok(reqwest::Client::builder()
-                .user_agent("Strappazzon/drg-mint-notag")
-                .build()?
-                .get("https://api.github.com/repos/Strappazzon/drg-mint-notag/releases/latest")
-                .send()
-                .await?
-                .json::<GitHubRelease>()
-                .await?)
-        }
-
-        let handle = tokio::spawn(async move {
-            tx.send(Message::CheckUpdates(Self {
-                rid,
-                result: req().await,
-            }))
-            .await
-            .unwrap();
-            ctx.request_repaint();
-        });
-        app.check_updates_rid = Some(MessageHandle {
-            rid,
-            handle,
-            state: (),
-        });
-    }
-    fn receive(self, app: &mut App) {
-        if Some(self.rid) == app.check_updates_rid.as_ref().map(|r| r.rid) {
-            app.check_updates_rid = None;
-            if let Ok(release) = self.result {
-                if let (Ok(version), Some(Ok(release_version))) = (
-                    semver::Version::parse(env!("CARGO_PKG_VERSION")),
-                    release
-                        .tag_name
-                        .strip_prefix('v')
-                        .map(semver::Version::parse),
-                ) {
-                    if release_version > version {
-                        app.available_update = Some(release);
-                        app.show_update_time = Some(SystemTime::now());
-                    }
-                }
-            }
         }
     }
 }

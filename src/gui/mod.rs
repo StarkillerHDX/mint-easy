@@ -9,7 +9,7 @@ mod toggle_switch;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 use std::{
     collections::{HashMap, HashSet},
     ops::DerefMut,
@@ -24,7 +24,6 @@ use eframe::{
     emath::{Align, Align2},
     epaint::{text::LayoutJob, Color32, Stroke},
 };
-use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use itertools::Itertools as _;
 use strum::{EnumIter, IntoEnumIterator};
 use tokio::{
@@ -145,7 +144,6 @@ pub struct App {
     resolve_mod_rid: Option<MessageHandle<()>>,
     integrate_rid: Option<MessageHandle<HashMap<ModSpecification, SpecFetchProgress>>>,
     update_rid: Option<MessageHandle<()>>,
-    check_updates_rid: Option<MessageHandle<()>>,
     has_run_init: bool,
     request_counter: RequestCounter,
     window_provider_parameters: Option<WindowProviderParameters>,
@@ -160,15 +158,12 @@ pub struct App {
     modio_texture_handle: Option<egui::TextureHandle>,
     header_texture_handle: Option<egui::TextureHandle>,
     last_action: Option<LastAction>,
-    available_update: Option<GitHubRelease>,
-    show_update_time: Option<SystemTime>,
     open_profiles: HashSet<String>,
     lint_rid: Option<MessageHandle<()>>,
     lint_report_window: Option<WindowLintReport>,
     lint_report: Option<LintReport>,
     lints_toggle_window: Option<WindowLintsToggle>,
     lint_options: LintOptions,
-    update_cmark_cache: CommonMarkCache,
     pending_delete: Option<usize>,
     detailed_mod_info_windows: HashMap<u32, WindowDetailedModInfo>,
     mod_details: HashMap<u32, ModDetails>,
@@ -254,7 +249,6 @@ impl App {
             resolve_mod_rid: None,
             integrate_rid: None,
             update_rid: None,
-            check_updates_rid: None,
             has_run_init: false,
             window_provider_parameters: None,
             search_string: Default::default(),
@@ -268,15 +262,12 @@ impl App {
             modio_texture_handle: None,
             header_texture_handle: None,
             last_action: None,
-            available_update: None,
-            show_update_time: None,
             open_profiles: Default::default(),
             lint_rid: None,
             lint_report_window: None,
             lint_report: None,
             lints_toggle_window: None,
             lint_options: LintOptions::default(),
-            update_cmark_cache: Default::default(),
             pending_delete: None,
             detailed_mod_info_windows: HashMap::default(),
             mod_details: HashMap::default(),
@@ -992,51 +983,6 @@ impl App {
         string
     }
 
-    fn show_update_window(&mut self, ctx: &egui::Context) {
-        if !self.state.config.show_changelog {
-            return;
-        }
-
-        if let (Some(update), Some(_)) =
-            (self.available_update.as_ref(), self.show_update_time)
-        {
-            egui::Area::new("available-update-overlay".into())
-                .movable(false)
-                .fixed_pos(Pos2::ZERO)
-                .order(egui::Order::Background)
-                .show(ctx, |ui| {
-                    egui::Frame::none()
-                        .fill(Color32::from_rgba_unmultiplied(0, 0, 0, 127))
-                        .show(ui, |ui| {
-                            ui.allocate_space(ui.available_size());
-                        })
-                });
-            egui::Window::new(format!("Update Available: {}", update.tag_name))
-                .collapsible(false)
-                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    CommonMarkViewer::new("available-update")
-                        .max_image_width(Some(512))
-                        .show(ui, &mut self.update_cmark_cache, &update.body);
-                    ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
-                        if ui.button("Close").clicked() {
-                            self.show_update_time = None;
-                        }
-                        if ui.button("Download").clicked() {
-                            ui.ctx().output_mut(|o| {
-                                o.open_url = Some(egui::output::OpenUrl {
-                                    url: update.html_url.clone(),
-                                    new_tab: true,
-                                });
-                            });
-                            self.show_update_time = None;
-                        }
-                    });
-                });
-        }
-    }
-
     fn show_provider_parameters(&mut self, ctx: &egui::Context) {
         let Some(window) = &mut self.window_provider_parameters else {
             return;
@@ -1236,31 +1182,6 @@ impl App {
                         });
                         ui.end_row();
 
-                        let mut job = LayoutJob::default();
-                        job.append(
-                            "Show release notes:",
-                            0.0,
-                            TextFormat {
-                                color: ui.visuals().text_color(),
-                                underline: Stroke::new(1.0, ui.visuals().text_color()),
-                                ..Default::default()
-                            },
-                        );
-                        ui.label(job)
-                            .on_hover_cursor(egui::CursorIcon::Help)
-                            .on_hover_text("Show changelog and auto-update window when a new version of mint-notag is available");
-                        ui.horizontal(|ui| {
-                            let config = &mut self.state.config;
-                            if ui
-                                .add(toggle_switch(&mut config.show_changelog))
-                                .changed()
-                            {
-                                self.show_update_time = None;
-                                config.save().unwrap();
-                            }
-                        });
-                        ui.end_row();
-
                         ui.add_space(1.);
                         ui.end_row();
 
@@ -1414,9 +1335,7 @@ impl App {
 
                         if ui
                             .add_enabled(
-                                self.check_updates_rid.is_none()
-                                    && self.integrate_rid.is_none()
-                                    && self.lint_rid.is_none(),
+                                self.integrate_rid.is_none() && self.lint_rid.is_none(),
                                 egui::Button::new("Generate report"),
                             )
                             .clicked()
@@ -2166,8 +2085,6 @@ impl eframe::App for App {
                     .map(GuiTheme::visuals)
                     .unwrap_or_else(|| self.default_visuals.clone()),
             );
-
-            message::CheckUpdates::send(self, ctx);
         }
 
         // message handling
@@ -2177,7 +2094,6 @@ impl eframe::App for App {
 
         // begin draw
 
-        self.show_update_window(ctx);
         self.show_provider_parameters(ctx);
         self.show_profile_windows(ctx);
         self.show_about(ctx);
@@ -2346,25 +2262,6 @@ impl eframe::App for App {
                     .clicked()
                 {
                     self.about_window = Some(WindowAbout);
-                }
-                if let Some(available_update) = &self.available_update {
-                    if ui
-                        .button(
-                            egui::RichText::new("\u{21BB}").color(Color32::from_rgb(0, 143, 255))
-                        )
-                        .on_hover_text(format!(
-                            "Update available: {}\n{}",
-                            available_update.tag_name, available_update.html_url
-                        ))
-                        .clicked()
-                    {
-                        ui.ctx().output_mut(|o| {
-                            o.open_url = Some(egui::output::OpenUrl {
-                                url: available_update.html_url.clone(),
-                                new_tab: true,
-                            });
-                        });
-                    }
                 }
                 ui.with_layout(egui::Layout::left_to_right(Align::TOP), |ui| {
                     if let Some(last_action) = &self.last_action {
@@ -2680,13 +2577,6 @@ fn custom_popup_above_or_below_widget<R>(
     } else {
         None
     }
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct GitHubRelease {
-    html_url: String,
-    tag_name: String,
-    body: String,
 }
 
 #[derive(Debug)]
