@@ -326,7 +326,8 @@ impl App {
         let store = self.state.store.clone();
         let handle = tokio::task::spawn(async move {
             let res = store.add_provider_checked(factory, &params).await;
-            tx.send((rid, res)).await.unwrap();
+            // the window may be gone by now, and its answer no longer matters
+            tx.send((rid, res)).await.ok();
             ctx.request_repaint();
         });
         window.check_rid = Some((rid, handle));
