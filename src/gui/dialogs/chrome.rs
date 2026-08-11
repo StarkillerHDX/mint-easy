@@ -1,0 +1,101 @@
+// Shared dialog chrome: title header with accent underline, section titles, and
+// divider lines. Used by the settings, first-run and token dialogs.
+
+use crate::gui::theme;
+use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
+
+/// Padded title row plus the accent underline. Returns true when the close X was clicked.
+pub(in crate::gui) fn dialog_header(
+    ui: &mut Ui,
+    title: &str,
+    subtitle: Option<&str>,
+    closable: bool,
+) -> bool {
+    let mut close = false;
+    egui::Frame::none()
+        .inner_margin(egui::Margin {
+            left: 16.0,
+            right: 16.0,
+            top: 13.0,
+            bottom: 13.0,
+        })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(title.to_uppercase())
+                        .size(15.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                );
+                if let Some(sub) = subtitle {
+                    ui.label(RichText::new(sub).size(12.0).color(theme::TEXT_FAINT));
+                }
+                if closable {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // U+00D7: the fancier close glyphs are missing from Bahnschrift
+                        let res = ui.add(
+                            egui::Button::new(
+                                RichText::new("\u{00d7}").size(16.0).color(theme::TEXT_FAINT),
+                            )
+                            .frame(false),
+                        );
+                        if res.clicked() {
+                            close = true;
+                        }
+                    });
+                }
+            });
+        });
+    let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
+    ui.painter().rect_filled(line, 0.0, theme::ACCENT);
+    close
+}
+
+pub(in crate::gui) fn section_title(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text.to_uppercase()).size(11.0).color(theme::TEXT_DIM));
+    ui.add_space(8.0);
+}
+
+pub(in crate::gui) fn divider(ui: &mut Ui) {
+    let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(line, 0.0, theme::BORDER);
+}
+
+/// Accent-outlined button: the action a user most likely needs next, ranked
+/// below the solid-orange primary action of the dialog.
+pub(in crate::gui) fn accent_button(ui: &mut Ui, label: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).color(theme::ACCENT).strong())
+            .fill(theme::ACCENT_FAINT)
+            .stroke(egui::Stroke::new(1.0, theme::ACCENT)),
+    )
+}
+
+/// Padded content block for one settings section.
+pub(in crate::gui) fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    egui::Frame::none()
+        .inner_margin(egui::Margin {
+            left: 16.0,
+            right: 16.0,
+            top: 14.0,
+            bottom: 10.0,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui);
+        });
+}
+
+/// Fixed-width label slot so all fields in a dialog line up.
+pub(in crate::gui) fn form_label(ui: &mut Ui, width: f32, text: &str, tooltip: Option<&str>) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 24.0),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            let label = ui.label(RichText::new(text).size(12.0).color(theme::TEXT_DIM));
+            if let Some(tip) = tooltip {
+                label.on_hover_text(tip);
+            }
+        },
+    );
+}

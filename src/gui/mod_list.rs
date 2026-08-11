@@ -24,6 +24,10 @@ impl App {
         };
 
         let ui_profile = |ui: &mut Ui, profile: &mut ModProfile| {
+            if profile.mods.is_empty() {
+                empty_profile_notice(ui);
+                return;
+            }
             let enabled_specs = profile
                 .mods
                 .iter()
@@ -777,6 +781,34 @@ fn glyph_centered(ui: &Ui, rect: egui::Rect, text: &str, size: f32, color: Color
         egui::FontId::proportional(size),
         color,
     );
+}
+
+// Dashed drop-target box shown while the profile has no mods yet.
+fn empty_profile_notice(ui: &mut Ui) {
+    ui.add_space(10.0);
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 96.0),
+        egui::Sense::hover(),
+    );
+    if ui.is_rect_visible(rect) {
+        let stroke = egui::Stroke::new(1.0, theme::BORDER_LIGHT);
+        for [a, b] in [
+            [rect.left_top(), rect.right_top()],
+            [rect.right_top(), rect.right_bottom()],
+            [rect.left_bottom(), rect.right_bottom()],
+            [rect.left_top(), rect.left_bottom()],
+        ] {
+            ui.painter()
+                .extend(egui::Shape::dashed_line(&[a, b], stroke, 5.0, 4.0));
+        }
+        glyph_centered(
+            ui,
+            rect,
+            "No mods in this profile. Paste a mod.io link above or drop .pak files here.",
+            12.5,
+            theme::TEXT_BY,
+        );
+    }
 }
 
 // Drawn directly so no font needs to supply a suitable glyph.

@@ -25,6 +25,7 @@ use crate::{
 };
 
 use super::{
+    friendly::{friendly_error, BannerSource},
     request_counter::{RequestCounter, RequestID},
     App, SpecFetchProgress, WindowProviderParameters,
 };
@@ -93,6 +94,7 @@ impl ResolveMods {
             ctx.request_repaint();
         });
         app.last_action = None;
+        app.banner = None;
         app.resolve_mod_rid = Some(MessageHandle {
             rid,
             handle,
@@ -166,7 +168,7 @@ impl ResolveMods {
                     }
                     Err(e) => {
                         error!("{:#?}\n{}", e, e.backtrace());
-                        app.last_action = Some(LastAction::failure(e.to_string()));
+                        app.banner = Some(friendly_error(BannerSource::AddMod, &e, None));
                     }
                 },
             }
@@ -210,36 +212,51 @@ impl Integrate {
                     info!("integration complete");
                     app.last_action = Some(LastAction::success("DLL hook and mod bundle installed".to_string()));
                 }
-                Err(IntegrationErr { mod_ctxt, kind }) => match kind {
-                    IntegrationErrKind::Generic(e) => match e.downcast::<IntegrationError>() {
-                        Ok(IntegrationError::NoProvider { url: _, factory }) => {
-                            app.window_provider_parameters =
-                                Some(WindowProviderParameters::new(factory, &app.state));
-                            app.last_action = Some(LastAction::failure("No provider".to_string()));
-                        }
-                        Err(e) => {
-                            match mod_ctxt {
+                Err(IntegrationErr { mod_ctxt, kind }) => {
+                    let mod_ref = mod_ctxt
+                        .as_ref()
+                        .map(|i| (i.name.as_str(), i.spec.url.as_str()));
+                    match kind {
+                        IntegrationErrKind::Generic(e) => match e.downcast::<IntegrationError>() {
+                            Ok(IntegrationError::NoProvider { url: _, factory }) => {
+                                app.window_provider_parameters =
+                                    Some(WindowProviderParameters::new(factory, &app.state));
+                                app.last_action =
+                                    Some(LastAction::failure("No provider".to_string()));
+                            }
+                            Err(e) => {
+                                match &mod_ctxt {
                                         Some(mod_ctxt) => error!("error encountered during integration while working with mod `{:?}`\n{:#?}\n{}", mod_ctxt, e, e.backtrace()),
                                         None => error!("{:#?}\n{}", e, e.backtrace()),
                                     };
-                            app.last_action = Some(LastAction::failure(e.to_string()));
-                        }
-                    },
-                    IntegrationErrKind::Repak(e) => {
-                        match mod_ctxt {
+                                app.banner =
+                                    Some(friendly_error(BannerSource::Apply, &e, mod_ref));
+                            }
+                        },
+                        IntegrationErrKind::Repak(e) => {
+                            match &mod_ctxt {
                                 Some(mod_ctxt) => error!("`repak` error encountered during integration while working with mod `{:?}`\n{:#?}", mod_ctxt, e),
                                 None => error!("`repak` error encountered during integration: {:#?}", e),
                             };
-                        app.last_action = Some(LastAction::failure(e.to_string()));
-                    }
-                    IntegrationErrKind::UnrealAsset(e) => {
-                        match mod_ctxt {
+                            app.banner = Some(friendly_error(
+                                BannerSource::Apply,
+                                &anyhow::Error::new(e),
+                                mod_ref,
+                            ));
+                        }
+                        IntegrationErrKind::UnrealAsset(e) => {
+                            match &mod_ctxt {
                                 Some(mod_ctxt) => error!("`unreal_asset` error encountered during integration while working with mod `{:?}`\n{:#?}", mod_ctxt, e),
                                 None => error!("`unreal_asset` error encountered during integration: {:#?}", e),
                             };
-                        app.last_action = Some(LastAction::failure(e.to_string()));
+                            app.banner = Some(friendly_error(
+                                BannerSource::Apply,
+                                &anyhow::Error::new(e),
+                                mod_ref,
+                            ));
+                        }
                     }
-                },
+                }
             }
             app.integrate_rid = None;
         }
@@ -281,6 +298,7 @@ impl UpdateCache {
                 .unwrap();
         });
         app.last_action = None;
+        app.banner = None;
         app.update_rid = Some(MessageHandle {
             rid,
             handle,
@@ -306,7 +324,7 @@ impl UpdateCache {
                     }
                     Err(e) => {
                         error!("{:#?}\n{}", e, e.backtrace());
-                        app.last_action = Some(LastAction::failure(e.to_string()));
+                        app.banner = Some(friendly_error(BannerSource::Update, &e, None));
                     }
                 },
             }
@@ -453,7 +471,7 @@ impl LintMods {
                     }
                     Err(e) => {
                         error!("{:#?}\n{}", e, e.backtrace());
-                        app.last_action = Some(LastAction::failure(e.to_string()));
+                        app.banner = Some(friendly_error(BannerSource::CheckMods, &e, None));
                     }
                 },
             }

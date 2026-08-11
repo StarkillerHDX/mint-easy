@@ -1,0 +1,397 @@
+// Settings dialog: game folder, mod.io account status line with a live token
+// check, behavior toggles, and open-folder links.
+
+use std::path::Path;
+
+use super::chrome::{dialog_header, divider, form_label, section, section_title};
+use super::*;
+
+#[derive(Debug)]
+pub(in crate::gui) enum TokenStatus {
+    NoToken,
+    Pending,
+    Checking,
+    Valid,
+    Invalid(String),
+}
+
+pub(in crate::gui) struct WindowSettings {
+    pub(in crate::gui) game_dir: String,
+    pub(in crate::gui) game_dir_err: Option<String>,
+    pub(in crate::gui) token_status: TokenStatus,
+    tx: Sender<(RequestID, Result<()>)>,
+    rx: Receiver<(RequestID, Result<()>)>,
+    check_rid: Option<(RequestID, JoinHandle<()>)>,
+}
+
+impl WindowSettings {
+    pub(in crate::gui) fn new(state: &State) -> Self {
+        let game_dir = state
+            .config
+            .drg_pak_path
+            .as_ref()
+            .map(|p| display_game_dir(p))
+            .unwrap_or_default();
+        let (tx, rx) = mpsc::channel(10);
+        Self {
+            game_dir,
+            game_dir_err: None,
+            token_status: if has_modio_token(state) {
+                TokenStatus::Pending
+            } else {
+                TokenStatus::NoToken
+            },
+            tx,
+            rx,
+            check_rid: None,
+        }
+    }
+}
+
+pub(in crate::gui) fn has_modio_token(state: &State) -> bool {
+    state
+        .config
+        .provider_parameters
+        .get("modio")
+        .and_then(|p| p.get("oauth"))
+        .map_or(false, |t| !t.is_empty())
+}
+
+/// Shows the pak path as the installation folder players recognize.
+pub(in crate::gui) fn display_game_dir(pak: &Path) -> String {
+    pak.ancestors()
+        .nth(4)
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| pak.display().to_string())
+}
+
+/// Accepts the install folder (or the FSD/Paks subfolder, or a direct pak path)
+/// and resolves it to the main pak, verified by reading the pak index.
+pub(in crate::gui) fn resolve_game_install(input: &str) -> Result<PathBuf, String> {
+    let trimmed = input.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return Err("Select the Deep Rock Galactic folder.".to_string());
+    }
+    let p = PathBuf::from(trimmed);
+    let candidates = if p.extension().map_or(false, |e| e.eq_ignore_ascii_case("pak")) {
+        vec![p.clone()]
+    } else {
+        vec![
+            p.join("FSD/Content/Paks/FSD-WindowsNoEditor.pak"),
+            p.join("FSD/Content/Paks/FSD-WinGDK.pak"),
+            p.join("Content/Paks/FSD-WindowsNoEditor.pak"),
+            p.join("Content/Paks/FSD-WinGDK.pak"),
+            p.join("FSD-WindowsNoEditor.pak"),
+            p.join("FSD-WinGDK.pak"),
+        ]
+    };
+    for c in candidates {
+        if c.is_file() {
+            return match is_drg_pak(&c) {
+                Ok(()) => Ok(c),
+                Err(_) => Err("The game files could not be read.".to_string()),
+            };
+        }
+    }
+    Err("This folder does not contain Deep Rock Galactic.".to_string())
+}
+
+impl App {
+    pub(in crate::gui) fn show_settings(&mut self, ctx: &egui::Context) {
+        if self.settings_window.is_none() {
+            return;
+        }
+
+        // token check results and kickoff outside the draw closure
+        {
+            let window = self.settings_window.as_mut().unwrap();
+            while let Ok((rid, res)) = window.rx.try_recv() {
+                if window.check_rid.as_ref().map_or(false, |r| rid == r.0) {
+                    window.token_status = match res {
+                        Ok(()) => TokenStatus::Valid,
+                        Err(e) => TokenStatus::Invalid(format!("{e:#}")),
+                    };
+                    window.check_rid = None;
+                }
+            }
+        }
+        if matches!(
+            self.settings_window.as_ref().unwrap().token_status,
+            TokenStatus::Pending
+        ) {
+            self.spawn_settings_token_check(ctx);
+        }
+
+        let mut open_token_dialog = false;
+        let mut do_save = false;
+        let mut do_close = false;
+        let mut open_folder: Option<PathBuf> = None;
+
+        let window = self.settings_window.as_mut().unwrap();
+        let config = &mut self.state.config;
+        let dirs = &self.state.dirs;
+
+        egui::Window::new("settings")
+            .title_bar(false)
+            .resizable(false)
+            .collapsible(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::ZERO))
+            .show(ctx, |ui| {
+                ui.set_width(560.0);
+                ui.spacing_mut().item_spacing.y = 6.0;
+
+                if dialog_header(ui, "Settings", None, true) {
+                    do_close = true;
+                }
+
+                section(ui, |ui| {
+                    section_title(ui, "Game");
+                    ui.horizontal(|ui| {
+                        form_label(
+                            ui,
+                            130.0,
+                            "Installation",
+                            Some("The folder Deep Rock Galactic is installed in"),
+                        );
+                        let res = ui.add(
+                            egui::TextEdit::singleline(&mut window.game_dir)
+                                .desired_width(ui.available_width() - 88.0)
+                                .margin(egui::Margin::symmetric(10.0, 7.0)),
+                        );
+                        if res.changed() {
+                            window.game_dir_err = None;
+                        }
+                        if ui.button("Browse").clicked() {
+                            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                window.game_dir = dir.to_string_lossy().to_string();
+                                window.game_dir_err = None;
+                            }
+                        }
+                    });
+                    if let Some(err) = &window.game_dir_err {
+                        ui.label(RichText::new(err).size(11.0).color(theme::ERR));
+                    }
+                });
+                divider(ui);
+
+                section(ui, |ui| {
+                    section_title(ui, "mod.io account");
+                    ui.horizontal(|ui| {
+                        form_label(ui, 130.0, "Status", None);
+                        match &window.token_status {
+                            TokenStatus::NoToken => {
+                                ui.label(
+                                    RichText::new("Not connected")
+                                        .size(12.0)
+                                        .color(theme::TEXT_FAINT),
+                                )
+                                .on_hover_text("Needed only for mods from mod.io");
+                            }
+                            TokenStatus::Pending | TokenStatus::Checking => {
+                                ui.spinner();
+                                ui.label(
+                                    RichText::new("Checking token")
+                                        .size(12.0)
+                                        .color(theme::TEXT_DIM),
+                                );
+                            }
+                            TokenStatus::Valid => {
+                                ui.label(
+                                    RichText::new("Connected, token valid")
+                                        .size(12.0)
+                                        .color(theme::OK),
+                                );
+                            }
+                            TokenStatus::Invalid(e) => {
+                                ui.label(
+                                    RichText::new("Token not accepted")
+                                        .size(12.0)
+                                        .color(theme::ERR),
+                                )
+                                .on_hover_text(e);
+                            }
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let label = if matches!(window.token_status, TokenStatus::NoToken) {
+                                "Add token"
+                            } else {
+                                "Change token"
+                            };
+                            if ui
+                                .button(label)
+                                .on_hover_text("Replace the access token, e.g. after it expired")
+                                .clicked()
+                            {
+                                open_token_dialog = true;
+                            }
+                        });
+                    });
+                });
+                divider(ui);
+
+                section(ui, |ui| {
+                    section_title(ui, "Behavior");
+                    ui.horizontal(|ui| {
+                        form_label(
+                            ui,
+                            130.0,
+                            "Confirm deletions",
+                            Some("Ask before deleting mods or profiles"),
+                        );
+                        if ui.add(toggle_switch(&mut config.confirm_deletion)).changed() {
+                            config.save().unwrap();
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        form_label(ui, 130.0, "Color scheme", None);
+                        egui::ComboBox::from_id_source("settings-color-scheme")
+                            .width(160.0)
+                            .selected_text(
+                                match config.gui_theme {
+                                    Some(GuiTheme::Light) => "Light",
+                                    Some(GuiTheme::Dark) => "Dark",
+                                    None => "System",
+                                }
+                                .to_string(),
+                            )
+                            .show_ui(ui, |ui| {
+                                let changed = ui
+                                    .selectable_value(
+                                        &mut config.gui_theme,
+                                        Some(GuiTheme::Light),
+                                        "Light",
+                                    )
+                                    .changed()
+                                    || ui
+                                        .selectable_value(
+                                            &mut config.gui_theme,
+                                            Some(GuiTheme::Dark),
+                                            "Dark",
+                                        )
+                                        .changed()
+                                    || ui
+                                        .selectable_value(&mut config.gui_theme, None, "System")
+                                        .changed();
+                                if changed {
+                                    ctx.set_visuals(
+                                        config
+                                            .gui_theme
+                                            .map(GuiTheme::visuals)
+                                            .unwrap_or_else(theme::visuals),
+                                    );
+                                    config.save().unwrap();
+                                }
+                            });
+                    });
+                });
+                divider(ui);
+
+                section(ui, |ui| {
+                    section_title(ui, "App folders");
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 16.0;
+                        for (label, dir) in [
+                            ("Open config folder", &dirs.config_dir),
+                            ("Open cache folder", &dirs.cache_dir),
+                            ("Open log folder", &dirs.data_dir),
+                        ] {
+                            // dim underlined links, so orange stays reserved for actions
+                            if ui
+                                .link(
+                                    RichText::new(label)
+                                        .size(12.0)
+                                        .color(theme::TEXT_DIM)
+                                        .underline(),
+                                )
+                                .clicked()
+                            {
+                                open_folder = Some(dir.clone());
+                            }
+                        }
+                    });
+                });
+                divider(ui);
+
+                egui::Frame::none()
+                    .inner_margin(egui::Margin {
+                        left: 16.0,
+                        right: 16.0,
+                        top: 13.0,
+                        bottom: 13.0,
+                    })
+                    .show(ui, |ui| {
+                        // fixed-height slot, otherwise the layout grabs all remaining height
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), 32.0),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("SAVE").color(Color32::BLACK).strong(),
+                                        )
+                                        .fill(theme::ACCENT),
+                                    )
+                                    .clicked()
+                                {
+                                    do_save = true;
+                                }
+                                if ui.button("CANCEL").clicked() {
+                                    do_close = true;
+                                }
+                            },
+                        );
+                    });
+            });
+
+        if let Some(dir) = open_folder {
+            opener::open(dir).ok();
+        }
+        if do_save {
+            let window = self.settings_window.as_mut().unwrap();
+            match resolve_game_install(&window.game_dir) {
+                Ok(pak) => {
+                    self.state.config.drg_pak_path = Some(pak);
+                    self.state.config.save().unwrap();
+                    self.settings_window = None;
+                }
+                Err(msg) => window.game_dir_err = Some(msg),
+            }
+        } else if do_close {
+            self.settings_window = None;
+        }
+        if open_token_dialog {
+            self.open_modio_token_dialog();
+        }
+    }
+
+    fn spawn_settings_token_check(&mut self, ctx: &egui::Context) {
+        let Some(factory) = ModStore::get_provider_factories().find(|f| f.id == "modio") else {
+            return;
+        };
+        let params = self
+            .state
+            .config
+            .provider_parameters
+            .get("modio")
+            .cloned()
+            .unwrap_or_default();
+        let window = self.settings_window.as_mut().unwrap();
+        if params.get("oauth").map_or(true, |t| t.is_empty()) {
+            window.token_status = TokenStatus::NoToken;
+            return;
+        }
+        let rid = self.request_counter.next();
+        let tx = window.tx.clone();
+        let ctx = ctx.clone();
+        let store = self.state.store.clone();
+        let handle = tokio::task::spawn(async move {
+            let res = store.add_provider_checked(factory, &params).await;
+            tx.send((rid, res)).await.unwrap();
+            ctx.request_repaint();
+        });
+        window.check_rid = Some((rid, handle));
+        window.token_status = TokenStatus::Checking;
+    }
+}

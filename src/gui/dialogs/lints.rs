@@ -123,6 +123,7 @@ impl App {
                             );
 
                             self.lint_report = None;
+                            self.banner = None;
                             self.lint_rid = Some(message::LintMods::send(
                                 &mut self.request_counter,
                                 self.state.store.clone(),

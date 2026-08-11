@@ -1,8 +1,17 @@
-// Dialog windows: provider parameters, profiles, settings, about, notes, mod info.
+// Dialog windows: provider parameters, profiles, settings, first run, about,
+// notes, mod info.
 
+mod chrome;
+mod first_run;
 mod lints;
+mod settings;
 
 use super::*;
+
+pub(in crate::gui) use first_run::WindowFirstRun;
+pub(in crate::gui) use settings::{TokenStatus, WindowSettings};
+
+use chrome::{accent_button, dialog_header, divider, form_label, section};
 
 pub(super) struct WindowProviderParameters {
     pub(super) tx: Sender<(RequestID, Result<()>)>,
@@ -28,26 +37,6 @@ impl WindowProviderParameters {
                 .cloned()
                 .unwrap_or_default(),
             factory,
-        }
-    }
-}
-
-pub(super) struct WindowSettings {
-    pub(super) drg_pak_path: String,
-    pub(super) drg_pak_path_err: Option<String>,
-}
-
-impl WindowSettings {
-    pub(super) fn new(state: &State) -> Self {
-        let path = state
-            .config
-            .drg_pak_path
-            .as_ref()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
-        Self {
-            drg_pak_path: path,
-            drg_pak_path_err: None,
         }
     }
 }
@@ -84,55 +73,113 @@ impl App {
                             .provider_parameters
                             .insert(window.factory.id.to_string(), window.parameters);
                         self.state.config.save().unwrap();
+                        // the token was just verified, settings can show it directly
+                        if let Some(s) = &mut self.settings_window {
+                            s.token_status = TokenStatus::Valid;
+                        }
                         return;
                     }
                     Err(e) => {
-                        window.check_error = Some(e.to_string());
+                        window.check_error = Some(format!("{e:#}"));
                     }
                 }
                 window.check_rid = None;
             }
         }
 
+        let is_modio = window.factory.id == "modio";
+        let title = if is_modio {
+            "mod.io account".to_string()
+        } else {
+            format!("Configure {} provider", window.factory.id)
+        };
+
         let mut open = true;
         let mut check = false;
-        egui::Window::new(format!("Configure {} provider", window.factory.id))
-            .open(&mut open)
+        egui::Window::new("provider-parameters")
+            .title_bar(false)
             .resizable(false)
+            .collapsible(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
+                ui.set_width(480.0);
+                if dialog_header(ui, &title, None, true) {
+                    open = false;
+                }
                 ui.add_enabled_ui(window.check_rid.is_none(), |ui| {
-                    egui::Grid::new("grid").num_columns(2).show(ui, |ui| {
+                    section(ui, |ui| {
                         for p in window.factory.parameters {
-                            if let Some(link) = p.link {
-                                ui.hyperlink_to(p.name, link).on_hover_text(p.description);
-                            } else {
-                                ui.label(p.name).on_hover_text(p.description);
-                            }
-                            let res = ui.add(
-                                egui::TextEdit::singleline(
-                                    window.parameters.entry(p.id.to_string()).or_default(),
-                                )
-                                .password(true)
-                                .desired_width(200.0),
-                            );
-                            if is_committed(&res) {
-                                check = true;
-                            }
-                            ui.end_row();
-                        }
-                    });
-
-                    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                        if ui.button("Save").clicked() {
-                            check = true;
-                        }
-                        if window.check_rid.is_some() {
-                            ui.spinner();
+                            ui.horizontal(|ui| {
+                                let label = if is_modio { "Access token" } else { p.name };
+                                form_label(ui, 110.0, label, Some(p.description));
+                                let res = ui.add(
+                                    egui::TextEdit::singleline(
+                                        window.parameters.entry(p.id.to_string()).or_default(),
+                                    )
+                                    .password(true)
+                                    .desired_width(ui.available_width() - 96.0)
+                                    .margin(egui::Margin::symmetric(10.0, 7.0)),
+                                );
+                                if is_committed(&res) {
+                                    check = true;
+                                }
+                                if let Some(link) = p.link {
+                                    if accent_button(ui, "Get token")
+                                        .on_hover_text(
+                                            "Opens mod.io in your browser. Create a token under \
+                                             \"Personal Access Token\" (any name, Read access) and \
+                                             paste it here. It only lets this app download mods.",
+                                        )
+                                        .clicked()
+                                    {
+                                        opener::open(link).ok();
+                                    }
+                                }
+                            });
                         }
                         if let Some(error) = &window.check_error {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
+                            ui.label(
+                                RichText::new("Token not accepted. Paste the full token.")
+                                    .size(11.0)
+                                    .color(theme::ERR),
+                            )
+                            .on_hover_text(error);
                         }
                     });
+                    divider(ui);
+                    egui::Frame::none()
+                        .inner_margin(egui::Margin {
+                            left: 16.0,
+                            right: 16.0,
+                            top: 13.0,
+                            bottom: 13.0,
+                        })
+                        .show(ui, |ui| {
+                            // fixed-height slot, otherwise the layout grabs all remaining height
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(ui.available_width(), 32.0),
+                                Layout::right_to_left(Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new("SAVE")
+                                                    .color(Color32::BLACK)
+                                                    .strong(),
+                                            )
+                                            .fill(theme::ACCENT),
+                                        )
+                                        .clicked()
+                                    {
+                                        check = true;
+                                    }
+                                    if window.check_rid.is_some() {
+                                        ui.spinner();
+                                    }
+                                },
+                            );
+                        });
                 });
             });
         if !open {
@@ -169,182 +216,6 @@ impl App {
         }
         for r in to_remove {
             self.open_profiles.remove(&r);
-        }
-    }
-
-    pub(super) fn show_settings(&mut self, ctx: &egui::Context) {
-        if let Some(window) = &mut self.settings_window {
-            let mut open = true;
-            let mut try_save = false;
-
-            egui::Window::new("Settings")
-                .open(&mut open)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    egui::Grid::new("grid").num_columns(2).show(ui, |ui| {
-                        ui.heading("Game Data");
-                        ui.end_row();
-
-                        let mut job = LayoutJob::default();
-                        job.append(
-                            "pak directory:",
-                            0.0,
-                            TextFormat {
-                                color: ui.visuals().text_color(),
-                                underline: Stroke::new(1.0, ui.visuals().text_color()),
-                                ..Default::default()
-                            },
-                        );
-                        ui.label(job)
-                            .on_hover_cursor(egui::CursorIcon::Help)
-                            .on_hover_text("Path to \"FSD-WindowsNoEditor.pak\" or \"FSD-WinGDK.pak\" located inside the Deep Rock Galactic installation directory under \"/FSD/Content/Paks\"");
-                        ui.horizontal(|ui| {
-                            let res = ui.add(
-                                egui::TextEdit::singleline(
-                                    &mut window.drg_pak_path
-                                )
-                                .desired_width(300.0),
-                            );
-                            if res.changed() {
-                                window.drg_pak_path_err = None;
-                            }
-                            if is_committed(&res) {
-                                try_save = true;
-                            }
-                            if ui.button("Browse...").clicked() {
-                                if let Some(fsd_pak) = rfd::FileDialog::new()
-                                    .add_filter("DRG pak", &["pak"])
-                                    .pick_file()
-                                {
-                                    window.drg_pak_path = fsd_pak.to_string_lossy().to_string();
-                                    window.drg_pak_path_err = None;
-                                }
-                            }
-                        });
-                        ui.end_row();
-
-                        ui.add_space(1.);
-                        ui.end_row();
-
-                        ui.heading("App Data");
-                        ui.end_row();
-
-                        let config_dir = &self.state.dirs.config_dir;
-                        ui.label("Config directory:");
-                        if ui.link(config_dir.display().to_string()).clicked() {
-                            opener::open(config_dir).ok();
-                        }
-                        ui.end_row();
-
-                        let cache_dir = &self.state.dirs.cache_dir;
-                        ui.label("Cache directory:");
-                        if ui.link(cache_dir.display().to_string()).clicked() {
-                            opener::open(cache_dir).ok();
-                        }
-                        ui.end_row();
-
-                        let data_dir = &self.state.dirs.data_dir;
-                        ui.label("Data directory:");
-                        if ui.link(data_dir.display().to_string()).clicked() {
-                            opener::open(data_dir).ok();
-                        }
-                        ui.end_row();
-
-                        ui.add_space(1.);
-                        ui.end_row();
-
-                        ui.heading("App Behavior");
-                        ui.end_row();
-
-                        ui.label("Confirm delete:");
-                        ui.horizontal(|ui| {
-                            let config = &mut self.state.config;
-                            if ui
-                                .add(toggle_switch(&mut config.confirm_deletion))
-                                .changed()
-                            {
-                                config.save().unwrap();
-                            }
-                        });
-                        ui.end_row();
-
-                        ui.add_space(1.);
-                        ui.end_row();
-
-                        ui.heading("UI Theme");
-                        ui.end_row();
-
-                        ui.label("Color scheme:");
-                        ui.horizontal(|ui| {
-                            ui.horizontal(|ui| {
-                                let config = &mut self.state.config;
-
-                                egui::ComboBox::from_label("")
-                                    .selected_text(
-                                        {
-                                            match config.gui_theme {
-                                                Some(GuiTheme::Light) => "Light",
-                                                Some(GuiTheme::Dark) => "Dark",
-                                                None => "System",
-                                            }
-                                        }
-                                        .to_string(),
-                                    )
-                                    .show_ui(ui, |ui| {
-                                        let changed =
-                                            ui.selectable_value(&mut config.gui_theme, Some(GuiTheme::Light), "Light").changed() ||
-                                            ui.selectable_value(&mut config.gui_theme, Some(GuiTheme::Dark), "Dark").changed() ||
-                                            ui.selectable_value(&mut config.gui_theme, None, "System").changed();
-                                        if changed {
-                                            ctx.set_visuals(config.gui_theme.map(GuiTheme::visuals).unwrap_or_else(theme::visuals));
-                                            config.save().unwrap();
-                                        }
-                                    });
-                            });
-                        });
-                        ui.end_row();
-
-                        ui.add_space(1.);
-                        ui.end_row();
-
-                        ui.heading("Mod Providers");
-                        ui.end_row();
-
-                        for provider_factory in ModStore::get_provider_factories() {
-                            ui.label(provider_factory.id);
-                            if ui.add_enabled(!provider_factory.parameters.is_empty(), egui::Button::new("\u{2699}"))
-                                    .on_hover_text(format!("Open \"{}\" settings", provider_factory.id))
-                                    .clicked() {
-                                self.window_provider_parameters = Some(
-                                    WindowProviderParameters::new(provider_factory, &self.state),
-                                );
-                            }
-                            ui.end_row();
-                        }
-                    });
-
-                    ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
-                        if ui.add_enabled(window.drg_pak_path_err.is_none(), egui::Button::new("Save")).clicked() {
-                            try_save = true;
-                        }
-                        if let Some(error) = &window.drg_pak_path_err {
-                            ui.colored_label(ui.visuals().error_fg_color, error);
-                        }
-                    });
-
-                });
-            if try_save {
-                if let Err(e) = is_drg_pak(&window.drg_pak_path).context("Selected pak path is not valid") {
-                    window.drg_pak_path_err = Some(e.to_string());
-                } else {
-                    self.state.config.drg_pak_path = Some(PathBuf::from(
-                        self.settings_window.take().unwrap().drg_pak_path,
-                    ));
-                    self.state.config.save().unwrap();
-                }
-            } else if !open {
-                self.settings_window = None;
-            }
         }
     }
 

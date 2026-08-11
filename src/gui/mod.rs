@@ -1,5 +1,6 @@
 mod dialogs;
 mod find_string;
+mod friendly;
 mod message;
 mod mod_list;
 mod named_combobox;
@@ -19,7 +20,7 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use eframe::egui::{CollapsingHeader, Label, RichText, Visuals};
 use eframe::epaint::Vec2;
 use eframe::{
@@ -52,12 +53,15 @@ use message::MessageHandle;
 use request_counter::{RequestCounter, RequestID};
 
 use self::dialogs::*;
+use self::friendly::{Banner, BannerAction, BannerSource};
 use self::message::ModDetails;
 use self::toggle_switch::{toggle_switch, toggle_switch_keyed};
 
 pub fn gui(dirs: Dirs, args: Option<Vec<String>>) -> Result<()> {
     // Set by automated window captures so test launches do not steal keyboard focus.
     let activate = std::env::var_os("MINT_EASY_INACTIVE_WINDOW").is_none();
+    // Checked before State::init, which writes a default config on first launch.
+    let first_run = !dirs.config_dir.join("config.json").exists();
     let options = eframe::NativeOptions {
         centered: true,
         viewport: egui::ViewportBuilder::default()
@@ -77,7 +81,7 @@ pub fn gui(dirs: Dirs, args: Option<Vec<String>>) -> Result<()> {
     eframe::run_native(
         &format!("mint-easy {}", env!("CARGO_PKG_VERSION")),
         options,
-        Box::new(|cc| Box::new(App::new(cc, dirs, args).unwrap())),
+        Box::new(move |cc| Box::new(App::new(cc, dirs, args, first_run).unwrap())),
     )
     .map_err(|e| anyhow!("{e}"))?;
     Ok(())
@@ -154,6 +158,8 @@ pub struct App {
     scroll_to_match: bool,
     focus_search: bool,
     settings_window: Option<WindowSettings>,
+    first_run_window: Option<WindowFirstRun>,
+    banner: Option<Banner>,
     about_window: Option<WindowAbout>,
     notes_window: HashMap<String, WindowNotes>,
     header_texture_handle: Option<egui::TextureHandle>,
@@ -228,7 +234,12 @@ enum LastActionStatus {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext, dirs: Dirs, args: Option<Vec<String>>) -> Result<Self> {
+    fn new(
+        cc: &eframe::CreationContext,
+        dirs: Dirs,
+        args: Option<Vec<String>>,
+        first_run: bool,
+    ) -> Result<Self> {
         theme::install_fonts(&cc.egui_ctx);
 
         cc.egui_ctx.style_mut(|style| {
@@ -238,8 +249,9 @@ impl App {
 
         let (tx, rx) = mpsc::channel(10);
         let state = State::init(dirs)?;
+        let first_run_window = first_run.then(|| WindowFirstRun::new(&state));
 
-        Ok(Self {
+        let mut app = Self {
             args,
             tx,
             rx,
@@ -255,6 +267,8 @@ impl App {
             scroll_to_match: false,
             focus_search: false,
             settings_window: None,
+            first_run_window,
+            banner: None,
             about_window: None,
             notes_window: HashMap::default(),
             header_texture_handle: None,
@@ -274,7 +288,21 @@ impl App {
             thumbnail_textures: HashMap::default(),
             thumbnail_failed: HashSet::default(),
             fetch_thumbnail_rid: HashMap::default(),
-        })
+        };
+
+        // Test hooks so automated window captures can show a dialog or banner.
+        if let Ok(w) = std::env::var("MINT_EASY_OPEN_WINDOW") {
+            match w.as_str() {
+                "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
+                "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
+                _ => {}
+            }
+        }
+        if let Ok(b) = std::env::var("MINT_EASY_DEMO_BANNER") {
+            app.banner = friendly::demo_banner(&b);
+        }
+
+        Ok(app)
     }
 
     fn parse_mods(&self) -> Vec<ModSpecification> {
@@ -308,6 +336,113 @@ impl App {
         });
         self.state.config.save().unwrap();
     }
+
+    fn start_apply(&mut self, ctx: &egui::Context) {
+        let Some(pak_path) = self.state.config.drg_pak_path.clone() else {
+            return;
+        };
+        let mut mod_configs = Vec::new();
+        let active_profile = self.state.mod_data.active_profile.clone();
+        self.state
+            .mod_data
+            .for_each_enabled_mod(&active_profile, |mc| {
+                mod_configs.push(mc.clone());
+            });
+        mod_configs.sort_by_key(|k| -k.priority);
+        let mods = mod_configs.into_iter().map(|c| c.spec).collect();
+
+        self.last_action = None;
+        self.banner = None;
+        self.integrate_rid = Some(message::Integrate::send(
+            &mut self.request_counter,
+            self.state.store.clone(),
+            mods,
+            pak_path,
+            self.tx.clone(),
+            ctx.clone(),
+        ));
+    }
+
+    fn start_uninstall(&mut self) {
+        self.last_action = None;
+        self.banner = None;
+        if let Some(pak_path) = &self.state.config.drg_pak_path {
+            let mut mods = HashSet::default();
+            let active_profile = self.state.mod_data.active_profile.clone();
+            self.state
+                .mod_data
+                .for_each_enabled_mod(&active_profile, |mc| {
+                    if let Some(modio_id) = self
+                        .state
+                        .store
+                        .get_mod_info(&mc.spec)
+                        .and_then(|i| i.modio_id)
+                    {
+                        mods.insert(modio_id);
+                    }
+                });
+
+            debug!("uninstalling mods: pak_path = {}", pak_path.display());
+            match uninstall(pak_path, mods) {
+                Ok(()) => {
+                    self.last_action =
+                        Some(LastAction::success("DLL hook and mods removed".to_string()));
+                }
+                Err(e) => {
+                    self.banner = Some(friendly::friendly_error(
+                        BannerSource::Uninstall,
+                        &e,
+                        None,
+                    ));
+                }
+            }
+        }
+    }
+
+    fn open_modio_token_dialog(&mut self) {
+        if let Some(factory) = ModStore::get_provider_factories().find(|f| f.id == "modio") {
+            self.window_provider_parameters =
+                Some(WindowProviderParameters::new(factory, &self.state));
+        }
+    }
+
+    fn handle_banner_action(&mut self, ctx: &egui::Context, action: BannerAction) {
+        match action {
+            BannerAction::Dismiss => self.banner = None,
+            BannerAction::RenewToken => {
+                self.banner = None;
+                self.open_modio_token_dialog();
+            }
+            BannerAction::Retry(source) => {
+                self.banner = None;
+                match source {
+                    BannerSource::Apply => self.start_apply(ctx),
+                    BannerSource::Update => message::UpdateCache::send(self),
+                    BannerSource::Uninstall => self.start_uninstall(),
+                    BannerSource::AddMod => {
+                        message::ResolveMods::send(self, ctx, self.parse_mods(), false)
+                    }
+                    BannerSource::CheckMods => self.lints_toggle_window = Some(WindowLintsToggle),
+                }
+            }
+            BannerAction::RemoveMod(url) => {
+                let profile = self.state.mod_data.active_profile.clone();
+                if let Some(p) = self
+                    .state
+                    .mod_data
+                    .deref_mut()
+                    .deref_mut()
+                    .profiles
+                    .get_mut(&profile)
+                {
+                    p.mods
+                        .retain(|m| !matches!(m, ModOrGroup::Individual(mc) if mc.spec.url == url));
+                }
+                self.state.mod_data.save().unwrap();
+                self.banner = None;
+            }
+        }
+    }
 }
 
 
@@ -333,6 +468,7 @@ impl eframe::App for App {
 
         // begin draw
 
+        self.show_first_run(ctx);
         self.show_provider_parameters(ctx);
         self.show_profile_windows(ctx);
         self.show_about(ctx);
@@ -358,6 +494,7 @@ impl eframe::App for App {
                     .inner_margin(egui::Margin::symmetric(12.0, 10.0)),
             )
             .show(ctx, |ui| {
+            ui.set_enabled(self.first_run_window.is_none());
             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
                 ui.add_enabled_ui(
                     self.integrate_rid.is_none()
@@ -401,31 +538,7 @@ impl eframe::App for App {
                             }
 
                             if button.clicked() {
-                                let mut mod_configs = Vec::new();
-                                let mut mods = Vec::new();
-                                let active_profile = self.state.mod_data.active_profile.clone();
-
-                                self.state
-                                    .mod_data
-                                    .for_each_enabled_mod(&active_profile, |mc| {
-                                        mod_configs.push(mc.clone());
-                                    });
-
-                                mod_configs.sort_by_key(|k| -k.priority);
-
-                                for config in mod_configs {
-                                    mods.push(config.spec.clone());
-                                }
-
-                                self.last_action = None;
-                                self.integrate_rid = Some(message::Integrate::send(
-                                    &mut self.request_counter,
-                                    self.state.store.clone(),
-                                    mods,
-                                    self.state.config.drg_pak_path.as_ref().unwrap().clone(),
-                                    self.tx.clone(),
-                                    ctx.clone(),
-                                ));
+                                self.start_apply(ctx);
                             }
                         });
 
@@ -446,34 +559,7 @@ impl eframe::App for App {
                                     .on_disabled_hover_text("Game not found. Set the game folder in the settings.");
                             }
                             if button.clicked() {
-                                self.last_action = None;
-                                if let Some(pak_path) = &self.state.config.drg_pak_path {
-                                    let mut mods = HashSet::default();
-                                    let active_profile = self.state.mod_data.active_profile.clone();
-                                    self.state.mod_data.for_each_enabled_mod(
-                                        &active_profile,
-                                        |mc| {
-                                            if let Some(modio_id) = self
-                                                .state
-                                                .store
-                                                .get_mod_info(&mc.spec)
-                                                .and_then(|i| i.modio_id)
-                                            {
-                                                mods.insert(modio_id);
-                                            }
-                                        },
-                                    );
-
-                                    debug!("uninstalling mods: pak_path = {}", pak_path.display());
-                                    self.last_action = Some(match uninstall(pak_path, mods) {
-                                        Ok(()) => LastAction::success(
-                                            "DLL hook and mods removed".to_string(),
-                                        ),
-                                        Err(e) => LastAction::failure(format!(
-                                            "Failed to uninstall mods: {e}"
-                                        )),
-                                    })
-                                }
+                                self.start_uninstall();
                             }
                         });
 
@@ -547,8 +633,18 @@ impl eframe::App for App {
             ui.set_enabled(
                 self.integrate_rid.is_none()
                     && self.update_rid.is_none()
-                    && self.lint_rid.is_none(),
+                    && self.lint_rid.is_none()
+                    && self.first_run_window.is_none(),
             );
+
+            let mut banner_action = None;
+            if let Some(banner) = &self.banner {
+                banner_action = friendly::banner_ui(ui, banner);
+            }
+            if let Some(action) = banner_action {
+                self.handle_banner_action(ctx, action);
+            }
+
             // profile selection
 
             let buttons = |ui: &mut Ui, mod_data: &mut ModData| {
@@ -761,6 +857,7 @@ impl eframe::App for App {
                 if !i.raw.dropped_files.is_empty()
                     && self.integrate_rid.is_none()
                     && self.update_rid.is_none()
+                    && self.first_run_window.is_none()
                 {
                     let mut mods = String::new();
                     for f in i
@@ -782,6 +879,7 @@ impl eframe::App for App {
                             if self.integrate_rid.is_none()
                                 && self.update_rid.is_none()
                                 && self.lint_rid.is_none()
+                                && self.first_run_window.is_none()
                                 && !is_anything_focused
                             {
                                 self.resolve_mod = s.trim().to_string();
