@@ -106,6 +106,15 @@ impl ModStore {
         })
     }
 
+    /// Where downloaded paks are kept, so the cleanup does not have to derive the path again.
+    pub fn blob_dir(&self) -> &Path {
+        &self.blob_cache.path
+    }
+
+    pub fn cache(&self) -> &ProviderCache {
+        &self.cache
+    }
+
     pub fn get_provider_factories() -> impl Iterator<Item = &'static ProviderFactory> {
         inventory::iter::<ProviderFactory>()
     }

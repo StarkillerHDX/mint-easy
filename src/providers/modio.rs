@@ -51,6 +51,41 @@ fn spec_mod_id(spec: &ModSpecification) -> Option<u32> {
         .and_then(|m| m.as_str().parse::<u32>().ok())
 }
 
+/// Blob names the given mods still need: the pinned file of each, or the newest one when the
+/// mod is not pinned to a version. Everything else in the cache is a leftover download.
+pub fn blobs_in_use<'a>(
+    cache: &ProviderCache,
+    specs: impl Iterator<Item = &'a ModSpecification>,
+) -> HashSet<String> {
+    let lock = cache.read().unwrap();
+    let Some(prov) = lock.get::<ModioCache>(MODIO_PROVIDER_ID) else {
+        return HashSet::new();
+    };
+    let mut keep = HashSet::new();
+    for spec in specs {
+        let Some(captures) = re_mod().captures(&spec.url) else {
+            continue;
+        };
+        let mod_id = captures
+            .name("mod_id")
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+            .or_else(|| {
+                captures
+                    .name("name_id")
+                    .and_then(|n| prov.mod_id_map.get(n.as_str()).copied())
+            });
+        let Some(mod_id) = mod_id else { continue };
+        let modfile = captures
+            .name("modfile_id")
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+            .or_else(|| prov.mods.get(&mod_id).and_then(|m| m.latest_modfile));
+        if let Some(blob) = modfile.and_then(|id| prov.modfile_blobs.get(&id)) {
+            keep.insert(blob.0.clone());
+        }
+    }
+    keep
+}
+
 fn format_spec(name_id: &str, mod_id: u32, file_id: Option<u32>) -> ModSpecification {
     ModSpecification::new(if let Some(file_id) = file_id {
         format!("https://mod.io/g/drg/m/{}#{}/{}", name_id, mod_id, file_id)

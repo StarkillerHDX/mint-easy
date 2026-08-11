@@ -1,5 +1,6 @@
 #![feature(let_chains)]
 
+pub mod cleanup;
 pub mod error;
 pub mod gui;
 pub mod integrate;
@@ -32,6 +33,11 @@ pub struct Dirs {
 }
 
 impl Dirs {
+    /// Copies of mods added from disk, kept so the file they came from may be moved away.
+    pub fn local_mods(&self) -> PathBuf {
+        self.data_dir.join("local_mods")
+    }
+
     pub fn default_xdg() -> Result<Self> {
         let legacy_dirs = ProjectDirs::from("", "", "drg-mod-integration")
             .context("constructing project dirs")?;

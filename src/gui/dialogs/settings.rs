@@ -19,6 +19,9 @@ pub(in crate::gui) struct WindowSettings {
     pub(in crate::gui) game_dir: String,
     pub(in crate::gui) game_dir_err: Option<String>,
     pub(in crate::gui) token_status: TokenStatus,
+    /// Scanned when the dialog opens, since walking the folders every frame would be wasteful.
+    unused: crate::cleanup::UnusedFiles,
+    cleaned: Option<String>,
     tx: Sender<(RequestID, Result<()>)>,
     rx: Receiver<(RequestID, Result<()>)>,
     check_rid: Option<(RequestID, JoinHandle<()>)>,
@@ -41,6 +44,8 @@ impl WindowSettings {
             } else {
                 TokenStatus::NoToken
             },
+            unused: crate::cleanup::find_for(state),
+            cleaned: None,
             tx,
             rx,
             check_rid: None,
@@ -126,6 +131,7 @@ impl App {
         let mut do_save = false;
         let mut do_close = false;
         let mut do_full_check = false;
+        let mut do_cleanup = false;
         let mut open_folder: Option<PathBuf> = None;
 
         let window = self.settings_window.as_mut().unwrap();
@@ -314,6 +320,45 @@ impl App {
                 divider(ui);
 
                 section(ui, |ui| {
+                    section_title(ui, "Storage");
+                    ui.horizontal(|ui| {
+                        form_label(
+                            ui,
+                            130.0,
+                            "Unused files",
+                            Some(
+                                "Downloaded mods and copies of mod files that no profile uses \
+                                 any more. A mod you only switched off still counts as used.",
+                            ),
+                        );
+                        if window.unused.is_empty() {
+                            ui.label(
+                                RichText::new("Nothing to clean up")
+                                    .size(12.0)
+                                    .color(theme::TEXT_DIM),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} in {} files",
+                                    window.unused.size_text(),
+                                    window.unused.files.len()
+                                ))
+                                .size(12.0)
+                                .color(theme::TEXT),
+                            );
+                            if ui.button("Clean up").clicked() {
+                                do_cleanup = true;
+                            }
+                        }
+                    });
+                    if let Some(message) = &window.cleaned {
+                        ui.label(RichText::new(message).size(11.0).color(theme::TEXT_DIM));
+                    }
+                });
+                divider(ui);
+
+                section(ui, |ui| {
                     section_title(ui, "App folders");
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 16.0;
@@ -373,6 +418,25 @@ impl App {
 
         if let Some(dir) = open_folder {
             opener::open(dir).ok();
+        }
+        if do_cleanup {
+            let local = self.state.dirs.local_mods();
+            let freed = self.settings_window.as_ref().unwrap().unused.size_text();
+            let (removed, failed) = {
+                let window = self.settings_window.as_ref().unwrap();
+                crate::cleanup::remove(&window.unused, &local)
+            };
+            for message in &failed {
+                warn!("could not remove an unused file: {message}");
+            }
+            let rescan = crate::cleanup::find_for(&self.state);
+            let window = self.settings_window.as_mut().unwrap();
+            window.cleaned = Some(if failed.is_empty() {
+                format!("Removed {removed} files, {freed} freed.")
+            } else {
+                format!("Removed {removed} files, {} are still in use.", failed.len())
+            });
+            window.unused = rescan;
         }
         if do_save {
             let window = self.settings_window.as_mut().unwrap();

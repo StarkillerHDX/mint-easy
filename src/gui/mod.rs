@@ -472,7 +472,7 @@ impl App {
     /// file it came from can be moved or deleted without the profile losing the mod.
     fn adopt_local_file(&self, line: &str) -> Option<String> {
         let source = Path::new(line);
-        let store = self.state.dirs.data_dir.join("local_mods");
+        let store = self.state.dirs.local_mods();
         if !source.is_file() || source.starts_with(&store) {
             return None;
         }
