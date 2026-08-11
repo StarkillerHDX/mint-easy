@@ -16,8 +16,8 @@ use uasset_utils::splice::{
 use crate::get_pak_from_data;
 use crate::providers::ModInfo;
 
-// Version stamped into the integration asset. Tracks the merged mint-notag base, not the
-// mint-easy app version, so integration output stays byte-identical to the upstream base.
+// Version stamped into the integration asset. Tracks the mint-notag base release, not the
+// mint-easy app version, so the generated pak stays byte-identical to that release.
 const INTEGRATION_BASE_VERSION: &str = "0.3.4";
 
 use unreal_asset::{
