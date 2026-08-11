@@ -76,6 +76,7 @@ impl App {
         let mut do_skip_token = false;
         let mut do_test = false;
         let mut pick_folder = false;
+        let mut open_help = false;
 
         let window = self.first_run_window.as_mut().unwrap();
 
@@ -248,6 +249,20 @@ impl App {
                             if window.check_rid.is_some() {
                                 ui.spinner();
                             }
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                if ui
+                                    .link(
+                                        RichText::new("Help")
+                                            .size(11.0)
+                                            .color(theme::TEXT_DIM)
+                                            .underline(),
+                                    )
+                                    .on_hover_text("What this app does and how to use it")
+                                    .clicked()
+                                {
+                                    open_help = true;
+                                }
+                            });
                         });
                     });
                 });
@@ -268,6 +283,9 @@ impl App {
                     }
                 }
             }
+        }
+        if open_help {
+            self.help_window = Some(WindowHelp);
         }
         if do_test {
             self.spawn_first_run_token_check(ctx, false);

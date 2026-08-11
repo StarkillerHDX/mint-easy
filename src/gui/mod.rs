@@ -166,6 +166,7 @@ pub struct App {
     focus_search: bool,
     settings_window: Option<WindowSettings>,
     first_run_window: Option<WindowFirstRun>,
+    help_window: Option<WindowHelp>,
     import_window: Option<WindowImport>,
     import_rid: Option<MessageHandle<()>>,
     banner: Option<Banner>,
@@ -323,6 +324,7 @@ impl App {
             focus_search: false,
             settings_window: None,
             first_run_window,
+            help_window: None,
             import_window: None,
             import_rid: None,
             banner: None,
@@ -353,6 +355,7 @@ impl App {
         if let Ok(w) = std::env::var("MINT_EASY_OPEN_WINDOW") {
             match w.as_str() {
                 "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
+                "help" => app.help_window = Some(WindowHelp),
                 "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
                 "check" => app.start_check_mods(&cc.egui_ctx),
                 "overlaps" => {
@@ -613,6 +616,7 @@ impl eframe::App for App {
         // begin draw
 
         self.show_first_run(ctx);
+        self.show_help(ctx);
         self.show_import(ctx);
         self.show_apply_progress(ctx);
         self.show_provider_parameters(ctx);
@@ -733,6 +737,9 @@ impl eframe::App for App {
                     .clicked()
                 {
                     self.about_window = Some(WindowAbout);
+                }
+                if ui.button("?").on_hover_text("How this app works").clicked() {
+                    self.help_window = Some(WindowHelp);
                 }
                 ui.with_layout(egui::Layout::left_to_right(Align::TOP), |ui| {
                     if let Some(last_action) = &self.last_action {
