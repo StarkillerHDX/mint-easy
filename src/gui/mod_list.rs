@@ -427,29 +427,18 @@ impl App {
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         row_menu_button(ui, |ui| {
-                            ui.menu_button("Pin version", |ui| {
-                                if ui
-                                    .selectable_value(
-                                        &mut mc.spec.url,
-                                        info.spec.url.to_string(),
-                                        self.state
-                                            .store
-                                            .get_version_name(&info.spec)
-                                            .unwrap_or_default(),
-                                    )
-                                    .clicked()
-                                {
-                                    ctx.needs_save = true;
-                                    ui.close_menu();
-                                }
-                                for version in info.versions.iter().rev() {
+                            // click-only: a hover-opened submenu covered the entries below it
+                            egui::CollapsingHeader::new("Pin version")
+                                .id_source(("pin version", row_index))
+                                .default_open(false)
+                                .show(ui, |ui| {
                                     if ui
                                         .selectable_value(
                                             &mut mc.spec.url,
-                                            version.url.to_string(),
+                                            info.spec.url.to_string(),
                                             self.state
                                                 .store
-                                                .get_version_name(version)
+                                                .get_version_name(&info.spec)
                                                 .unwrap_or_default(),
                                         )
                                         .clicked()
@@ -457,10 +446,25 @@ impl App {
                                         ctx.needs_save = true;
                                         ui.close_menu();
                                     }
-                                }
-                            })
-                            .response
-                            .on_hover_text("Use a specific version instead of the newest one");
+                                    for version in info.versions.iter().rev() {
+                                        if ui
+                                            .selectable_value(
+                                                &mut mc.spec.url,
+                                                version.url.to_string(),
+                                                self.state
+                                                    .store
+                                                    .get_version_name(version)
+                                                    .unwrap_or_default(),
+                                            )
+                                            .clicked()
+                                        {
+                                            ctx.needs_save = true;
+                                            ui.close_menu();
+                                        }
+                                    }
+                                })
+                                .header_response
+                                .on_hover_text("Use a specific version instead of the newest one");
 
                             ui.horizontal(|ui| {
                                 ui.label("Load priority");
@@ -922,9 +926,8 @@ fn row_menu_button(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         v.widgets.hovered.bg_stroke = egui::Stroke::NONE;
         v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
         v.widgets.active.bg_stroke = egui::Stroke::NONE;
-        ui.menu_button(RichText::new("...").size(14.0), content)
-            .response
-            .on_hover_text_at_pointer("More actions");
+        // no tooltip: it would cover the menu this button opens
+        ui.menu_button(RichText::new("...").size(14.0), content);
     });
 }
 
