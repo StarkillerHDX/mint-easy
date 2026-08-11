@@ -154,6 +154,33 @@ impl ModioFile {
     }
 }
 
+const MAX_RETRIES: u32 = 5;
+
+/// When mod.io last told us to wait, in unix seconds. A static because the retry
+/// happens deep inside the http client, far from anything that knows about the UI.
+static RATE_LIMITED_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+pub(crate) fn note_rate_limit(seconds: u64) {
+    RATE_LIMITED_UNTIL.fetch_max(
+        unix_now() + seconds,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Seconds mod.io still wants us to wait, zero when nothing is being held back.
+pub fn rate_limit_wait() -> u64 {
+    RATE_LIMITED_UNTIL
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .saturating_sub(unix_now())
+}
+
 #[derive(Default)]
 pub(crate) struct LoggingMiddleware {
     pub(crate) requests: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -167,7 +194,14 @@ impl Middleware for LoggingMiddleware {
         extensions: &mut Extensions,
         next: Next<'_>,
     ) -> reqwest_middleware::Result<Response> {
+        let mut attempts = 0;
         loop {
+            // sit out a limit another request already ran into instead of adding to it
+            let waiting = rate_limit_wait();
+            if waiting > 0 {
+                tokio::time::sleep(tokio::time::Duration::from_secs(waiting)).await;
+            }
+
             info!(
                 "request started {} {:?}",
                 self.requests
@@ -175,17 +209,45 @@ impl Middleware for LoggingMiddleware {
                 req.url().path()
             );
             let res = next.clone().run(req.try_clone().unwrap(), extensions).await;
-            if let Ok(res) = &res {
-                if let Some(retry) = res.headers().get("retry-after") {
-                    info!("retrying after: {}...", retry.to_str().unwrap());
-                    tokio::time::sleep(tokio::time::Duration::from_secs(
-                        retry.to_str().unwrap().parse::<u64>().unwrap(),
-                    ))
-                    .await;
-                    continue;
+
+            // mod.io states the budget in its headers; log it while it is running out
+            if let Ok(r) = res.as_ref() {
+                let header = |name: &str| {
+                    r.headers()
+                        .get(name)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.parse::<u64>().ok())
+                };
+                if let Some(left) = header("x-ratelimit-remaining") {
+                    if left < 20 {
+                        info!(
+                            "mod.io requests left: {left} of {:?}",
+                            header("x-ratelimit-limit")
+                        );
+                    }
                 }
             }
-            return res;
+
+            let retry = res
+                .as_ref()
+                .ok()
+                .and_then(|r| r.headers().get("retry-after"))
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok());
+            let Some(seconds) = retry else {
+                return res;
+            };
+
+            attempts += 1;
+            if attempts > MAX_RETRIES {
+                warn!("mod.io kept asking to wait, giving up after {attempts} attempts");
+                return res;
+            }
+            // a zero wait would spin: retry no faster than once a second
+            let seconds = seconds.max(1);
+            info!("retrying after: {seconds}...");
+            note_rate_limit(seconds);
+            tokio::time::sleep(tokio::time::Duration::from_secs(seconds)).await;
         }
     }
 }

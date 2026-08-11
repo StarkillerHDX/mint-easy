@@ -392,7 +392,10 @@ impl App {
         if std::env::var_os("MINT_EASY_DEMO_UPDATES").is_some() {
             app.updates_found = Some(updates::demo_found(&app));
         }
-        if std::env::var_os("MINT_EASY_DEMO_CHECKING").is_some() {
+        if let Ok(c) = std::env::var("MINT_EASY_DEMO_CHECKING") {
+            if c == "waiting" {
+                crate::providers::modio::note_rate_limit(42);
+            }
             app.update_rid = Some(MessageHandle {
                 rid: app.request_counter.next(),
                 handle: tokio::task::spawn(std::future::pending::<()>()),

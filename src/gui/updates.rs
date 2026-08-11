@@ -88,6 +88,8 @@ impl App {
         }
 
         let mut cancel = false;
+        // nothing sends messages during a rate-limit wait, so drive the countdown
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
         egui::Window::new("update-progress")
             .title_bar(false)
             .resizable(false)
@@ -105,13 +107,25 @@ impl App {
                         ui.set_width(ui.available_width());
                         progress_bar(ui, progress.done as f32 / progress.total as f32);
                         ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(
-                                "Only mods with something new are read, so the number can still grow.",
-                            )
-                            .size(11.0)
-                            .color(theme::TEXT_FAINT),
-                        );
+                        let waiting = crate::providers::modio::rate_limit_wait();
+                        if waiting > 0 {
+                            // the bar cannot move during the wait, so say who is holding it up
+                            ui.label(
+                                RichText::new(format!(
+                                    "mod.io only allows so many requests at once. Waiting {waiting} seconds."
+                                ))
+                                .size(11.0)
+                                .color(theme::ACCENT),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new(
+                                    "Only mods with something new are read, so the number can still grow.",
+                                )
+                                .size(11.0)
+                                .color(theme::TEXT_FAINT),
+                            );
+                        }
                     });
                 divider(ui);
 
