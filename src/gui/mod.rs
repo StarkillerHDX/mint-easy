@@ -19,10 +19,12 @@ use std::time::Instant;
 use std::{
     collections::{HashMap, HashSet},
     ops::DerefMut,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use anyhow::{anyhow, Result};
+use fs_err as fs;
+use sha2::Digest;
 use eframe::egui::{Label, RichText, Visuals};
 use eframe::{
     egui::{self, FontSelection, Layout, TextFormat, Ui},
@@ -34,7 +36,7 @@ use tokio::{
     sync::mpsc::{self, Receiver, Sender},
     task::JoinHandle,
 };
-use tracing::debug;
+use tracing::{debug, warn};
 
 use crate::mod_lints::{LintId, LintReport, SplitAssetPair};
 use crate::state::SortingConfig;
@@ -387,6 +389,14 @@ impl App {
                 _ => {}
             }
         }
+        if std::env::var_os("MINT_EASY_DEMO_DELETE").is_some() {
+            app.pending_delete = Some(0);
+        }
+        if let Ok(p) = std::env::var("MINT_EASY_DEMO_ADD") {
+            app.resolve_mod = p;
+            let specs = app.parse_mods();
+            message::ResolveMods::send(&mut app, &cc.egui_ctx, specs, false);
+        }
         if let Ok(b) = std::env::var("MINT_EASY_DEMO_BANNER") {
             app.banner = friendly::demo_banner(&b);
         }
@@ -452,8 +462,39 @@ impl App {
             .lines()
             .map(|l| l.trim())
             .filter(|l| !l.is_empty())
-            .map(|l| ModSpecification::new(l.to_string()))
+            .map(|l| {
+                ModSpecification::new(self.adopt_local_file(l).unwrap_or_else(|| l.to_string()))
+            })
             .collect()
+    }
+
+    /// Copies a mod added from disk into the app's own folder and returns that path, so the
+    /// file it came from can be moved or deleted without the profile losing the mod.
+    fn adopt_local_file(&self, line: &str) -> Option<String> {
+        let source = Path::new(line);
+        let store = self.state.dirs.data_dir.join("local_mods");
+        if !source.is_file() || source.starts_with(&store) {
+            return None;
+        }
+        // the hash names the folder, not the file, so the list still shows the chosen name
+        let stored = || -> Result<PathBuf> {
+            let data = fs::read(source)?;
+            let hash = hex::encode(sha2::Sha256::digest(&data));
+            let dir = store.join(&hash[..16]);
+            let dest = dir.join(source.file_name().unwrap_or(source.as_os_str()));
+            if !dest.is_file() {
+                fs::create_dir_all(&dir)?;
+                fs::write(&dest, &data)?;
+            }
+            Ok(dest)
+        };
+        match stored() {
+            Ok(dest) => Some(dest.to_string_lossy().into_owned()),
+            Err(e) => {
+                warn!("keeping {line} where it is, copying it failed: {e:#}");
+                None
+            }
+        }
     }
 
     fn build_mod_string(mods: &Vec<ModConfig>) -> String {

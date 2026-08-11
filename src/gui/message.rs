@@ -587,6 +587,8 @@ fn stops_the_run(e: &anyhow::Error) -> bool {
 fn skip_reason(e: &anyhow::Error) -> String {
     if friendly::is_mod_gone(e) {
         "no longer on mod.io".to_string()
+    } else if friendly::is_local_file_gone(e) {
+        "its file is no longer where it was added from".to_string()
     } else {
         format!("{e:#}")
     }

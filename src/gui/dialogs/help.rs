@@ -58,6 +58,10 @@ const TOPICS: &[(&str, &[Point])] = &[
                  files onto the window, or with IMPORT MY MODS if you are already subscribed to \
                  mods on mod.io.",
             ),
+            Point::Text(
+                "A mod file you drop in is copied into the app, so you can move or delete the \
+                 file you dropped without losing the mod.",
+            ),
         ],
     ),
     (

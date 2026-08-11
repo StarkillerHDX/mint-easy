@@ -222,6 +222,12 @@ pub(super) fn is_mod_gone(e: &anyhow::Error) -> bool {
     http_404 || re_mod_missing().is_match(&format!("{e:#}"))
 }
 
+/// A local mod whose file was moved or deleted. The file provider only matches paths that
+/// exist, so a vanished one leaves no provider willing to take the spec at all.
+pub(super) fn is_local_file_gone(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains("Could not find mod provider for")
+}
+
 fn is_file_locked(e: &anyhow::Error) -> bool {
     // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION while the game holds the pak or DLL
     let by_code = e.chain().any(|c| {
