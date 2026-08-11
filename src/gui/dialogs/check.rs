@@ -13,6 +13,77 @@ struct OverlapGroup {
     files: Vec<String>,
 }
 
+/// What the last check found for one mod that shares files with another.
+pub(in crate::gui) struct OverlapMark {
+    files: usize,
+    /// Files where this mod comes first in load order, so its copy is installed.
+    used: usize,
+    partners: Vec<String>,
+}
+
+impl OverlapMark {
+    pub(in crate::gui) fn tooltip(&self) -> String {
+        let names = match self.partners.len() {
+            0..=3 => self.partners.join(", "),
+            n => format!("{}, and {} more", self.partners[..3].join(", "), n - 3),
+        };
+        let whose = if self.used == 0 {
+            "The other version is installed.".to_string()
+        } else if self.used == self.files {
+            "This mod's version is installed.".to_string()
+        } else {
+            format!(
+                "This mod's version is installed for {} of them.",
+                self.used
+            )
+        };
+        format!(
+            "Shares {} {} with {}.\n{}\nMods often share files on purpose, for example add-ons.",
+            self.files,
+            if self.files == 1 { "file" } else { "files" },
+            names,
+            whose,
+        )
+    }
+}
+
+/// Marks for every mod in the report that shares files, keyed by mod URL.
+pub(in crate::gui) fn overlap_marks(app: &App, report: &LintReport) -> HashMap<String, OverlapMark> {
+    let mut marks: HashMap<String, OverlapMark> = HashMap::new();
+    let Some(overlaps) = &report.conflicting_mods else {
+        return marks;
+    };
+    let mut partners: HashMap<String, BTreeSet<String>> = HashMap::new();
+
+    for specs in overlaps.values() {
+        for (position, spec) in specs.iter().enumerate() {
+            let mark = marks.entry(spec.url.clone()).or_insert(OverlapMark {
+                files: 0,
+                used: 0,
+                partners: Vec::new(),
+            });
+            mark.files += 1;
+            // the merge keeps the first copy of a path it sees
+            if position == 0 {
+                mark.used += 1;
+            }
+            let others = partners.entry(spec.url.clone()).or_default();
+            others.extend(specs.iter().filter(|o| o.url != spec.url).map(|o| o.url.clone()));
+        }
+    }
+
+    for (url, others) in partners {
+        if let Some(mark) = marks.get_mut(&url) {
+            mark.partners = others
+                .iter()
+                .map(|u| app.mod_name(&ModSpecification::new(u.clone())))
+                .collect();
+            mark.partners.sort();
+        }
+    }
+    marks
+}
+
 /// One translated finding about a single mod.
 struct ModProblem {
     spec: ModSpecification,
@@ -173,6 +244,7 @@ impl App {
 
         self.check_scanned = mods.len();
         self.lint_report = None;
+        self.overlap_marks.clear();
         self.banner = None;
         self.lints_toggle_window = None;
         self.lint_report_window = Some(WindowLintReport);
@@ -391,7 +463,7 @@ impl App {
         }
     }
 
-    fn mod_name(&self, spec: &ModSpecification) -> String {
+    pub(in crate::gui) fn mod_name(&self, spec: &ModSpecification) -> String {
         self.state
             .store
             .get_mod_info(spec)

@@ -12,6 +12,7 @@ mod settings;
 
 use super::*;
 
+pub(in crate::gui) use check::{overlap_marks, OverlapMark};
 pub(in crate::gui) use first_run::WindowFirstRun;
 pub(in crate::gui) use import::WindowImport;
 pub(in crate::gui) use progress::{demo_state, ApplyPhase, ApplyProgress, ApplySummary};

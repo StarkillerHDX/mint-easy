@@ -15,8 +15,9 @@ use tokio::sync::mpsc::Sender;
 use tracing::{info, warn};
 
 use super::{
-    ApprovalStatus, BlobCache, BlobRef, FetchProgress, ModInfo, ModProvider, ModProviderCache,
-    ModResolution, ModResponse, ModSpecification, ModioTags, ProviderCache, RequiredStatus,
+    ApprovalStatus, BlobCache, BlobRef, FetchProgress, LatestVersion, ModInfo, ModProvider,
+    ModProviderCache, ModResolution, ModResponse, ModSpecification, ModioTags, ProviderCache,
+    RequiredStatus,
 };
 
 static RE_MOD: OnceLock<regex::Regex> = OnceLock::new();
@@ -861,6 +862,39 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             modio_id: Some(mod_id),
             modio_logo_thumb: mod_.logo_thumb.clone(),
             author: mod_.author.clone(),
+        })
+    }
+
+    // A pinned spec names its own file, so the mod's latest version does not apply to it.
+    fn get_latest_version(
+        &self,
+        spec: &ModSpecification,
+        cache: ProviderCache,
+    ) -> Option<LatestVersion> {
+        let captures = re_mod().captures(&spec.url)?;
+        if captures.name("modfile_id").is_some() {
+            return None;
+        }
+
+        let cache = cache.read().unwrap();
+        let prov = cache.get::<ModioCache>(MODIO_PROVIDER_ID)?;
+        let mod_id = match captures.name("mod_id") {
+            Some(id) => id.as_str().parse::<u32>().ok(),
+            None => prov
+                .mod_id_map
+                .get(captures.name("name_id")?.as_str())
+                .copied(),
+        }?;
+
+        let mod_ = prov.mods.get(&mod_id)?;
+        let file_id = mod_.latest_modfile?;
+        Some(LatestVersion {
+            id: file_id.to_string(),
+            name: mod_
+                .modfiles
+                .iter()
+                .find(|f| f.id == file_id)
+                .and_then(|f| f.version.clone()),
         })
     }
 

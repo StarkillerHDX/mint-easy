@@ -74,10 +74,13 @@ pub(in crate::gui) struct ApplySummary {
     pub(in crate::gui) updated: usize,
     pub(in crate::gui) unchanged: usize,
     pub(in crate::gui) updated_names: Vec<String>,
+    /// One line per mod left out of the pak, as "name: reason".
+    pub(in crate::gui) skipped: Vec<String>,
 }
 
 impl ApplySummary {
-    /// Success strip whose counts add up to the number installed.
+    /// Strip whose counts add up to the number installed. Skipped mods turn it
+    /// orange, because part of the profile did not make it into the game.
     pub(in crate::gui) fn banner(&self, can_launch: bool) -> Banner {
         let mut buttons = Vec::new();
         if can_launch {
@@ -93,17 +96,41 @@ impl ApplySummary {
             primary: false,
         });
 
+        let mut sub = format!("{} updated, {} unchanged", self.updated, self.unchanged);
+        if !self.skipped.is_empty() {
+            sub.push_str(&format!(", {} skipped", self.skipped.len()));
+        }
+        sub.push('.');
+
+        let mut technical = String::new();
+        if !self.updated_names.is_empty() {
+            technical.push_str(&format!(
+                "Updated this time:\n{}",
+                self.updated_names.join("\n")
+            ));
+        }
+        if !self.skipped.is_empty() {
+            if !technical.is_empty() {
+                technical.push_str("\n\n");
+            }
+            technical.push_str(&format!(
+                "Could not be downloaded, so they are not in the game:\n{}",
+                self.skipped.join("\n")
+            ));
+        }
+
         Banner {
-            kind: BannerKind::Success,
-            headline: format!("{} installed. Ready to play.", plural_mods(self.installed)),
-            sub: format!("{} updated, {} unchanged.", self.updated, self.unchanged),
-            buttons,
-            technical: if self.updated_names.is_empty() {
-                String::new()
+            kind: if self.skipped.is_empty() {
+                BannerKind::Success
             } else {
-                format!("Updated this time:\n{}", self.updated_names.join("\n"))
+                BannerKind::Attention
             },
+            headline: format!("{} installed. Ready to play.", plural_mods(self.installed)),
+            sub,
+            buttons,
+            technical,
             fold_label: "Details",
+            mono: false,
         }
     }
 }

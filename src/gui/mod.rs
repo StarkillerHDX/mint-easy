@@ -1,4 +1,5 @@
 mod dialogs;
+mod filters;
 mod find_string;
 mod friendly;
 mod message;
@@ -7,6 +8,7 @@ mod named_combobox;
 mod request_counter;
 mod theme;
 mod toggle_switch;
+mod updates;
 
 //#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // hide console window on Windows in release
 
@@ -27,7 +29,6 @@ use eframe::{
     emath::{Align, Align2},
     epaint::{text::LayoutJob, Color32, Stroke},
 };
-use itertools::Itertools as _;
 use strum::{EnumIter, IntoEnumIterator};
 use tokio::{
     sync::mpsc::{self, Receiver, Sender},
@@ -42,8 +43,8 @@ use crate::{
     integrate::uninstall,
     is_drg_pak,
     providers::{
-        ApprovalStatus, FetchProgress, ModInfo, ModSpecification, ModStore, ModioTags,
-        ProviderFactory, RequiredStatus,
+        ApprovalStatus, FetchProgress, LatestVersion, ModInfo, ModSpecification, ModStore,
+        ModioTags, ProviderFactory, RequiredStatus,
     },
     state::{ModConfig, ModData_v0_2_0 as ModData, ModNotes_v0_0_0 as ModNotes, ModOrGroup, ModProfile, State},
 };
@@ -53,8 +54,10 @@ use request_counter::{RequestCounter, RequestID};
 
 use self::dialogs::*;
 use self::friendly::{Banner, BannerAction, BannerButton, BannerKind, BannerSource};
+use self::filters::ModTag;
 use self::message::ModDetails;
 use self::toggle_switch::{toggle_switch, toggle_switch_keyed};
+use self::updates::{UpdatesAction, UpdatesFound};
 
 pub fn gui(dirs: Dirs, args: Option<Vec<String>>) -> Result<()> {
     // Set by automated window captures so test launches do not steal keyboard focus.
@@ -152,11 +155,13 @@ pub struct App {
     resolve_mod_rid: Option<MessageHandle<()>>,
     integrate_rid: Option<MessageHandle<ApplyProgress>>,
     apply_summary: Option<ApplySummary>,
-    update_rid: Option<MessageHandle<()>>,
+    update_rid: Option<MessageHandle<message::UpdateCheck>>,
+    updates_found: Option<UpdatesFound>,
     has_run_init: bool,
     request_counter: RequestCounter,
     window_provider_parameters: Option<WindowProviderParameters>,
     search_string: String,
+    tag_filter: BTreeSet<ModTag>,
     scroll_to_match: bool,
     focus_search: bool,
     settings_window: Option<WindowSettings>,
@@ -172,6 +177,8 @@ pub struct App {
     lint_rid: Option<MessageHandle<()>>,
     lint_report_window: Option<WindowLintReport>,
     lint_report: Option<LintReport>,
+    /// Overlaps the last check found, kept so the rows can mark them afterwards.
+    overlap_marks: HashMap<String, OverlapMark>,
     check_scanned: usize,
     lints_toggle_window: Option<WindowLintsToggle>,
     lint_options: LintOptions,
@@ -307,9 +314,11 @@ impl App {
             integrate_rid: None,
             apply_summary: None,
             update_rid: None,
+            updates_found: None,
             has_run_init: false,
             window_provider_parameters: None,
             search_string: Default::default(),
+            tag_filter: Default::default(),
             scroll_to_match: false,
             focus_search: false,
             settings_window: None,
@@ -325,6 +334,7 @@ impl App {
             lint_rid: None,
             lint_report_window: None,
             lint_report: None,
+            overlap_marks: HashMap::default(),
             check_scanned: 0,
             lints_toggle_window: None,
             lint_options: LintOptions::default(),
@@ -345,7 +355,13 @@ impl App {
                 "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
                 "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
                 "check" => app.start_check_mods(&cc.egui_ctx),
+                "overlaps" => {
+                    // the marks left on the rows are the subject, not the results dialog
+                    app.start_check_mods(&cc.egui_ctx);
+                    app.lint_report_window = None;
+                }
                 "import" => app.start_import(&cc.egui_ctx),
+                "apply" => app.start_apply(&cc.egui_ctx),
                 "modinfo" => {
                     let profile = app.state.mod_data.active_profile.clone();
                     let mut first = None;
@@ -367,28 +383,39 @@ impl App {
         if let Ok(b) = std::env::var("MINT_EASY_DEMO_BANNER") {
             app.banner = friendly::demo_banner(&b);
         }
+        if let Ok(f) = std::env::var("MINT_EASY_DEMO_FILTER") {
+            app.tag_filter = filters::parse_filter(&f);
+        }
+        if std::env::var_os("MINT_EASY_DEMO_UPDATES").is_some() {
+            app.updates_found = Some(updates::demo_found(&app));
+        }
         if let Ok(p) = std::env::var("MINT_EASY_DEMO_PROGRESS") {
-            if p == "summary" {
+            if p == "summary" || p == "skipped" {
                 let mut names = Vec::new();
+                let mut left_out = Vec::new();
                 let profile = app.state.mod_data.active_profile.clone();
                 let mut total = 0;
                 app.state.mod_data.for_each_enabled_mod(&profile, |mc| {
                     total += 1;
+                    let name = app
+                        .state
+                        .store
+                        .get_mod_info(&mc.spec)
+                        .map(|i| i.name)
+                        .unwrap_or_else(|| mc.spec.url.clone());
                     if names.len() < 3 {
-                        names.push(
-                            app.state
-                                .store
-                                .get_mod_info(&mc.spec)
-                                .map(|i| i.name)
-                                .unwrap_or_else(|| mc.spec.url.clone()),
-                        );
+                        names.push(name);
+                    } else if p == "skipped" && left_out.len() < 2 {
+                        left_out.push(format!("{name}: no longer on mod.io"));
                     }
                 });
+                let installed = total - left_out.len();
                 app.apply_summary = Some(ApplySummary {
-                    installed: total,
+                    installed,
                     updated: names.len(),
-                    unchanged: total - names.len(),
+                    unchanged: installed - names.len(),
                     updated_names: names,
+                    skipped: left_out,
                 });
             } else {
                 let state = dialogs::demo_state(&app, &p);
@@ -452,6 +479,7 @@ impl App {
             return;
         };
         self.apply_summary = None;
+        self.updates_found = None;
         let mut mod_configs = Vec::new();
         let active_profile = self.state.mod_data.active_profile.clone();
         self.state
@@ -755,6 +783,12 @@ impl eframe::App for App {
                 self.handle_banner_action(ctx, action);
             }
 
+            match self.show_updates_found(ui) {
+                Some(UpdatesAction::ApplyNow) => self.start_apply(ctx),
+                Some(UpdatesAction::Dismiss) => self.updates_found = None,
+                None => {}
+            }
+
             // profile selection
 
             let buttons = |ui: &mut Ui, mod_data: &mut ModData| {
@@ -804,6 +838,9 @@ impl eframe::App for App {
                 self.state.config.confirm_deletion,
             ) {
                 self.state.mod_data.save().unwrap();
+                // both describe the profile they were built for
+                self.updates_found = None;
+                self.overlap_marks.clear();
             }
 
             // re-read: the row above can delete or rename the active profile
@@ -980,6 +1017,8 @@ impl eframe::App for App {
                     },
                 );
 
+                ui.add_space(6.);
+                self.ui_filter_chips(ui);
                 },
             );
             ui.add_space(4.);
@@ -1043,6 +1082,12 @@ impl eframe::App for App {
 
 fn is_committed(res: &egui::Response) -> bool {
     res.lost_focus() && res.ctx.input(|i| i.key_pressed(egui::Key::Enter))
+}
+
+/// Height a scrolling list above the mod list may take. Hundreds of entries must
+/// not push the mod list off screen, so these sections scroll inside a share of it.
+fn panel_list_height(ui: &Ui, cap: f32) -> f32 {
+    (ui.ctx().screen_rect().height() * 0.3).clamp(90.0, cap)
 }
 
 /// A custom popup which does not automatically close when clicked.

@@ -5,6 +5,8 @@ use super::*;
 impl App {
     pub(super) fn ui_profile(&mut self, ui: &mut Ui, profile: &str) {
         let sorting_config = self.get_sorting_config();
+        let tag_filter = self.tag_filter.clone();
+        let filter_active = !tag_filter.is_empty();
 
         let ModData {
             profiles, groups, ..
@@ -124,13 +126,7 @@ impl App {
                                     border: Color32,
                                     lead: &str,
                                     body: &str| {
-                        let (rect, res) =
-                            ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                        if ui.is_rect_visible(rect) {
-                            ui.painter()
-                                .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
-                            glyph_centered(ui, rect, letter, 11.0, text);
-                        }
+                        let res = category_badge(ui, letter, text, border);
                         res.on_hover_ui(|ui| {
                             ui.set_max_width(260.);
                             ui.label(RichText::new(lead).strong().color(theme::TEXT_BRIGHT));
@@ -538,6 +534,10 @@ impl App {
                         }
 
                         ui_mod_tags(ctx, ui, info);
+
+                        if let Some(mark) = self.overlap_marks.get(&mc.spec.url) {
+                            overlap_chip(ui, mark);
+                        }
                     });
                 } else {
                     thumb_tile(ui, "?", "Not resolved yet. Check updates or your connection.");
@@ -610,46 +610,56 @@ impl App {
                     }
                 };
 
-            if let Some(sorting_config) = sorting_config {
-                let comp = sort_mods(sorting_config);
-                profile
+            // dragging only makes sense while every row is shown in profile order
+            if sorting_config.is_some() || filter_active {
+                // fetch ModInfo up front because doing it in the comparator is slow
+                let mut items = profile
                     .mods
                     .iter_mut()
-                    .map(|m| {
-                        // fetch ModInfo up front because doing it in the comparator is slow
-                        let ModOrGroup::Individual(mc) = m else {
-                            unimplemented!("Item is not Individual \n{:?}", m);
+                    .enumerate()
+                    .map(|(store_index, m)| {
+                        let info = match &*m {
+                            ModOrGroup::Individual(mc) => self.state.store.get_mod_info(&mc.spec),
+                            ModOrGroup::Group { .. } => None,
                         };
-                        let info = self.state.store.get_mod_info(&mc.spec);
-                        (m, info)
+                        (store_index, m, info)
                     })
-                    .enumerate()
-                    .sorted_by(|a, b| comp((a.1 .0, a.1 .1.as_ref()), (b.1 .0, b.1 .1.as_ref())))
-                    .enumerate()
-                    .for_each(|(_visual_index, (store_index, item))| {
-                        let mut frame = egui::Frame::none();
-                        frame.inner_margin = egui::Margin::symmetric(12.0, 5.0);
-                        let hover_rect = egui::Rect::from_min_size(
-                            ui.cursor().min,
-                            egui::vec2(ui.available_width(), 44.0),
-                        );
-                        if ui.rect_contains_pointer(hover_rect) {
-                            frame.fill = theme::ROW_HOVER;
-                        }
-                        let res = frame.show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.set_min_height(34.0);
-                                ui.spacing_mut().item_spacing.x = 10.0;
-                                ui_item(&mut ctx, ui, item.0, store_index);
-                            });
+                    .filter(|(_, m, info)| {
+                        matches!(m, ModOrGroup::Group { .. })
+                            || filters::matches(&tag_filter, info.as_ref())
+                    })
+                    .collect::<Vec<_>>();
+                if let Some(sorting_config) = sorting_config {
+                    let comp = sort_mods(sorting_config);
+                    items.sort_by(|a, b| comp((a.1, a.2.as_ref()), (b.1, b.2.as_ref())));
+                }
+                if items.is_empty() {
+                    no_matches_notice(ui);
+                }
+                for (store_index, item, _) in items {
+                    let mut frame = egui::Frame::none();
+                    frame.inner_margin = egui::Margin::symmetric(12.0, 5.0);
+                    let hover_rect = egui::Rect::from_min_size(
+                        ui.cursor().min,
+                        egui::vec2(ui.available_width(), 44.0),
+                    );
+                    if ui.rect_contains_pointer(hover_rect) {
+                        frame.fill = theme::ROW_HOVER;
+                    }
+                    let res = frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(34.0);
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui_item(&mut ctx, ui, item, store_index);
                         });
-                        let rect = res.response.rect;
-                        ui.painter().hline(
-                            rect.min.x..=rect.max.x,
-                            rect.max.y,
-                            egui::Stroke::new(1.0, theme::ROW_LINE),
-                        );
                     });
+                    let rect = res.response.rect;
+                    ui.painter().hline(
+                        rect.min.x..=rect.max.x,
+                        rect.max.y,
+                        egui::Stroke::new(1.0, theme::ROW_LINE),
+                    );
+                }
             } else {
                 let res = egui_dnd::dnd(ui, ui.id())
                     .with_mouse_config(egui_dnd::DragDropConfig::mouse())
@@ -763,6 +773,18 @@ fn glyph_centered(ui: &Ui, rect: egui::Rect, text: &str, size: f32, color: Color
     );
 }
 
+// Shown when the tag filter hides every mod in the profile.
+fn no_matches_notice(ui: &mut Ui) {
+    ui.add_space(14.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new("No mod in this profile has the selected tags.")
+                .size(12.5)
+                .color(theme::TEXT_BY),
+        );
+    });
+}
+
 // Dashed drop-target box shown while the profile has no mods yet.
 fn empty_profile_notice(ui: &mut Ui) {
     ui.add_space(10.0);
@@ -805,6 +827,34 @@ fn drag_handle_dots(ui: &mut Ui) {
             }
         }
     }
+}
+
+/// The thin outlined letter that marks a mod's approval category.
+pub(super) fn category_badge(
+    ui: &mut Ui,
+    letter: &str,
+    text: Color32,
+    border: Color32,
+) -> egui::Response {
+    let (rect, res) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter()
+            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
+        glyph_centered(ui, rect, letter, 11.0, text);
+    }
+    res
+}
+
+// Marks a row the last check found sharing files with another mod.
+fn overlap_chip(ui: &mut Ui, mark: &OverlapMark) {
+    egui::Frame::none()
+        .stroke(egui::Stroke::new(1.0, theme::ACCENT))
+        .inner_margin(egui::Margin::symmetric(7.0, 2.0))
+        .show(ui, |ui| {
+            ui.label(RichText::new("OVERLAP").size(10.0).color(theme::ACCENT));
+        })
+        .response
+        .on_hover_text(mark.tooltip());
 }
 
 fn thumb_tile(ui: &mut Ui, label: &str, hover: &str) {

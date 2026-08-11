@@ -49,6 +49,8 @@ pub(super) struct Banner {
     /// Contents of the fold; empty hides it entirely.
     pub technical: String,
     pub fold_label: &'static str,
+    /// Raw error text is shown monospace, plain lists of mod names are not.
+    pub mono: bool,
 }
 
 // ==================== ERROR MAPPING ====================
@@ -76,6 +78,7 @@ pub(super) fn friendly_error(
             }],
             technical,
             fold_label: "Technical details",
+            mono: true,
         };
     }
 
@@ -95,6 +98,7 @@ pub(super) fn friendly_error(
             }],
             technical,
             fold_label: "Technical details",
+            mono: true,
         };
     }
 
@@ -110,6 +114,7 @@ pub(super) fn friendly_error(
             }],
             technical,
             fold_label: "Technical details",
+            mono: true,
         };
     }
 
@@ -126,6 +131,7 @@ pub(super) fn friendly_error(
                 }],
                 technical,
                 fold_label: "Technical details",
+                mono: true,
             },
             (_, Some((name, url))) => Banner {
                 kind: BannerKind::Failure,
@@ -145,6 +151,7 @@ pub(super) fn friendly_error(
                 ],
                 technical,
                 fold_label: "Technical details",
+                mono: true,
             },
             (_, None) => Banner {
                 kind: BannerKind::Failure,
@@ -157,6 +164,7 @@ pub(super) fn friendly_error(
                 }],
                 technical,
                 fold_label: "Technical details",
+                mono: true,
             },
         };
     }
@@ -171,6 +179,7 @@ pub(super) fn friendly_error(
     };
     Banner {
         fold_label: "Technical details",
+        mono: true,
         kind: BannerKind::Failure,
         headline: "Something went wrong.".into(),
         sub: sub.into(),
@@ -183,7 +192,7 @@ pub(super) fn friendly_error(
     }
 }
 
-fn is_auth_error(e: &anyhow::Error) -> bool {
+pub(super) fn is_auth_error(e: &anyhow::Error) -> bool {
     let typed = e.chain().any(|c| {
         c.downcast_ref::<modio::Error>()
             .map_or(false, |m| m.is_auth())
@@ -204,7 +213,7 @@ fn re_mod_missing() -> &'static regex::Regex {
     })
 }
 
-fn is_mod_gone(e: &anyhow::Error) -> bool {
+pub(super) fn is_mod_gone(e: &anyhow::Error) -> bool {
     let http_404 = e.chain().any(|c| {
         c.downcast_ref::<modio::Error>()
             .and_then(|m| m.status())
@@ -224,7 +233,7 @@ fn is_file_locked(e: &anyhow::Error) -> bool {
     by_code || text.contains("(os error 32)") || text.contains("(os error 33)")
 }
 
-fn is_offline(e: &anyhow::Error) -> bool {
+pub(super) fn is_offline(e: &anyhow::Error) -> bool {
     e.chain().any(|c| {
         c.downcast_ref::<reqwest::Error>()
             .map_or(false, |r| r.is_connect() || r.is_timeout())
@@ -320,7 +329,7 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
     );
 
     if !banner.technical.is_empty() {
-        let monospace = banner.kind != BannerKind::Success;
+        let monospace = banner.mono;
         egui::CollapsingHeader::new(
             RichText::new(banner.fold_label)
                 .size(11.0)
@@ -328,16 +337,21 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
         )
         .id_source("banner-fold")
         .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let mut text = RichText::new(&banner.technical).size(11.0).color(theme::TEXT_DIM);
-                if monospace {
-                    text = text.monospace();
-                }
-                ui.label(text);
-                if ui.small_button("Copy").clicked() {
-                    ui.output_mut(|o| o.copied_text = banner.technical.clone());
-                }
-            });
+            // scrolls: an apply can list hundreds of mods behind Details
+            egui::ScrollArea::vertical()
+                .max_height(super::panel_list_height(ui, 180.0))
+                .auto_shrink([false, true])
+                .id_source("banner-fold-body")
+                .show(ui, |ui| {
+                    let mut text = RichText::new(&banner.technical).size(11.0).color(theme::TEXT_DIM);
+                    if monospace {
+                        text = text.monospace();
+                    }
+                    ui.label(text);
+                });
+            if ui.small_button("Copy").clicked() {
+                ui.output_mut(|o| o.copied_text = banner.technical.clone());
+            }
         });
     }
     ui.add_space(6.0);

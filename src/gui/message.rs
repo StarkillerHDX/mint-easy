@@ -12,7 +12,7 @@ use tokio::{
     sync::mpsc::{self, Sender},
     task::JoinHandle,
 };
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::gui::LastAction;
 use crate::integrate::{IntegrationErr, IntegrationErrKind};
@@ -20,14 +20,15 @@ use crate::mod_lints::{LintId, LintReport};
 use crate::state::{ModData_v0_2_0 as ModData, ModOrGroup};
 use crate::{
     error::IntegrationError,
-    providers::{FetchProgress, ModInfo, ModResolution, ModSpecification, ModStore},
+    providers::{FetchProgress, LatestVersion, ModInfo, ModResolution, ModSpecification, ModStore},
     state::ModConfig,
 };
 
 use super::{
-    dialogs::{ApplyPhase, ApplyProgress, ApplySummary},
-    friendly::{friendly_error, BannerSource},
+    dialogs::{overlap_marks, ApplyPhase, ApplyProgress, ApplySummary},
+    friendly::{self, friendly_error, BannerSource},
     request_counter::{RequestCounter, RequestID},
+    updates::UpdatesFound,
     App, SpecFetchProgress, WindowProviderParameters,
 };
 
@@ -304,7 +305,7 @@ impl ResolveMods {
 #[derive(Debug)]
 pub struct Integrate {
     rid: RequestID,
-    result: Result<(), IntegrationErr>,
+    result: Result<ApplyOutcome, IntegrationErr>,
 }
 
 impl Integrate {
@@ -332,28 +333,35 @@ impl Integrate {
     fn receive(self, app: &mut App) {
         if Some(self.rid) == app.integrate_rid.as_ref().map(|r| r.rid) {
             match self.result {
-                Ok(()) => {
+                Ok(outcome) => {
                     info!("integration complete");
                     if let Some(handle) = &app.integrate_rid {
                         let state = &handle.state;
+                        let left_out = outcome
+                            .skipped
+                            .iter()
+                            .map(|s| s.spec.clone())
+                            .collect::<HashSet<_>>();
+                        // a mod can report progress and still fail, so its bytes do not count
                         let updated_names = state
                             .download_order
                             .iter()
-                            .map(|spec| {
-                                app.state
-                                    .store
-                                    .get_mod_info(spec)
-                                    .map(|i| i.name)
-                                    .unwrap_or_else(|| spec.url.clone())
-                            })
+                            .filter(|spec| !left_out.contains(*spec))
+                            .map(|spec| app.mod_name(spec))
                             .collect::<Vec<_>>();
                         let installed = state.total;
                         let updated = updated_names.len();
+                        let skipped = outcome
+                            .skipped
+                            .iter()
+                            .map(|s| format!("{}: {}", app.mod_name(&s.spec), s.reason))
+                            .collect::<Vec<_>>();
                         app.apply_summary = Some(ApplySummary {
                             installed,
                             updated,
                             unchanged: installed.saturating_sub(updated),
                             updated_names,
+                            skipped,
                         });
                     }
                 }
@@ -431,11 +439,18 @@ pub struct UpdateCache {
     result: Result<()>,
 }
 
+/// Versions known before an update check, so its result can be named afterwards.
+#[derive(Debug, Default)]
+pub struct UpdateCheck {
+    before: HashMap<ModSpecification, LatestVersion>,
+}
+
 impl UpdateCache {
     pub fn send(app: &mut App) {
         let rid = app.request_counter.next();
         let tx = app.tx.clone();
         let store = app.state.store.clone();
+        let before = app.profile_versions();
         let handle = tokio::spawn(async move {
             let res = store.update_cache().await;
             tx.send(Message::UpdateCache(UpdateCache { rid, result: res }))
@@ -444,10 +459,11 @@ impl UpdateCache {
         });
         app.last_action = None;
         app.banner = None;
+        app.updates_found = None;
         app.update_rid = Some(MessageHandle {
             rid,
             handle,
-            state: (),
+            state: UpdateCheck { before },
         });
     }
 
@@ -456,9 +472,19 @@ impl UpdateCache {
             match self.result {
                 Ok(()) => {
                     info!("cache update complete");
-                    app.last_action = Some(LastAction::success(
-                        "Cache updated".to_string(),
-                    ));
+                    let before = app
+                        .update_rid
+                        .as_ref()
+                        .map(|h| h.state.before.clone())
+                        .unwrap_or_default();
+                    let rows = app.updates_since(&before);
+                    if rows.is_empty() {
+                        app.last_action = Some(LastAction::success(
+                            "Everything is up to date".to_string(),
+                        ));
+                    } else {
+                        app.updates_found = Some(UpdatesFound { rows });
+                    }
                 }
                 Err(e) => match e.downcast::<IntegrationError>() {
                     // TODO make provider initializing more generic
@@ -478,6 +504,35 @@ impl UpdateCache {
     }
 }
 
+/// A mod that never reached the pak, with the reason shown in the summary.
+#[derive(Debug)]
+pub struct SkippedMod {
+    spec: ModSpecification,
+    reason: String,
+}
+
+/// What an apply run left out. Everything not listed here went into the pak.
+#[derive(Debug, Default)]
+pub struct ApplyOutcome {
+    skipped: Vec<SkippedMod>,
+}
+
+/// Errors that must stop the whole run: a missing provider needs the token dialog,
+/// and a dead login or connection would fail every remaining mod the same way.
+fn stops_the_run(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<IntegrationError>().is_some()
+        || friendly::is_auth_error(e)
+        || friendly::is_offline(e)
+}
+
+fn skip_reason(e: &anyhow::Error) -> String {
+    if friendly::is_mod_gone(e) {
+        "no longer on mod.io".to_string()
+    } else {
+        format!("{e:#}")
+    }
+}
+
 async fn integrate_async(
     store: Arc<ModStore>,
     ctx: egui::Context,
@@ -485,28 +540,52 @@ async fn integrate_async(
     fsd_pak: PathBuf,
     rid: RequestID,
     message_tx: Sender<Message>,
-) -> Result<(), IntegrationErr> {
+) -> Result<ApplyOutcome, IntegrationErr> {
+    use futures::stream::{self, StreamExt};
+
     let update = false;
+    let mut skipped: Vec<SkippedMod> = Vec::new();
 
-    let mods = store
-        .resolve_mods(&mod_specs, update)
-        .await
-        .map_err(|e| IntegrationErr {
-            mod_ctxt: None,
-            kind: IntegrationErrKind::Generic(e),
-        })?;
+    // resolved one at a time so a mod that vanished from mod.io only drops itself
+    let resolved = stream::iter(mod_specs.into_iter().map(|spec| {
+        let store = store.clone();
+        async move {
+            let result = store.resolve_mod(spec.clone(), update).await;
+            (spec, result)
+        }
+    }))
+    .boxed() // without this the future becomes !Send https://github.com/rust-lang/rust/issues/104382
+    .buffered(5)
+    .collect::<Vec<_>>()
+    .await;
 
-    let to_integrate = mod_specs
-        .iter()
-        .map(|u| mods[u].clone())
-        .collect::<Vec<_>>();
-    let res_map: HashMap<ModResolution, ModSpecification> = mods
+    let mut to_integrate = Vec::new();
+    for (spec, result) in resolved {
+        match result {
+            Ok((_, info)) => to_integrate.push((spec, info)),
+            Err(e) => {
+                if stops_the_run(&e) {
+                    return Err(IntegrationErr {
+                        mod_ctxt: None,
+                        kind: IntegrationErrKind::Generic(e),
+                    });
+                }
+                warn!("skipping mod that could not be resolved ({}): {e:#}", spec.url);
+                skipped.push(SkippedMod {
+                    reason: skip_reason(&e),
+                    spec,
+                });
+            }
+        }
+    }
+
+    let res_map: HashMap<ModResolution, ModSpecification> = to_integrate
         .iter()
         .map(|(spec, info)| (info.resolution.clone(), spec.clone()))
         .collect();
     let urls = to_integrate
         .iter()
-        .map(|m| &m.resolution)
+        .map(|(_, info)| &info.resolution)
         .collect::<Vec<&ModResolution>>();
 
     let (tx, mut rx) = mpsc::channel::<FetchProgress>(10);
@@ -530,15 +609,29 @@ async fn integrate_async(
         }
     });
 
-    let paths = store
-        .fetch_mods(&urls, update, Some(tx))
-        .await
-        .map_err(|e| IntegrationErr {
-            mod_ctxt: None,
-            kind: IntegrationErrKind::Generic(e),
-        })?;
+    let fetched = store.fetch_mods_each(&urls, update, Some(tx)).await;
 
-    let total = to_integrate.len();
+    let mut to_merge = Vec::new();
+    for ((spec, info), result) in to_integrate.into_iter().zip(fetched) {
+        match result {
+            Ok(path) => to_merge.push((info, path)),
+            Err(e) => {
+                if stops_the_run(&e) {
+                    return Err(IntegrationErr {
+                        mod_ctxt: Some(info),
+                        kind: IntegrationErrKind::Generic(e),
+                    });
+                }
+                warn!("skipping mod that could not be downloaded ({}): {e:#}", spec.url);
+                skipped.push(SkippedMod {
+                    reason: skip_reason(&e),
+                    spec,
+                });
+            }
+        }
+    }
+
+    let total = to_merge.len();
     install_tx
         .send(Message::InstallProgress(InstallProgress {
             rid,
@@ -550,21 +643,17 @@ async fn integrate_async(
     install_ctx.request_repaint();
 
     tokio::task::spawn_blocking(move || {
-        crate::integrate::integrate_with_progress(
-            fsd_pak,
-            to_integrate.into_iter().zip(paths).collect(),
-            |merged| {
-                // dropped when the queue is full: progress is lossy, the merge must not stall
-                install_tx
-                    .try_send(Message::InstallProgress(InstallProgress {
-                        rid,
-                        merged,
-                        total,
-                    }))
-                    .ok();
-                install_ctx.request_repaint();
-            },
-        )
+        crate::integrate::integrate_with_progress(fsd_pak, to_merge, |merged| {
+            // dropped when the queue is full: progress is lossy, the merge must not stall
+            install_tx
+                .try_send(Message::InstallProgress(InstallProgress {
+                    rid,
+                    merged,
+                    total,
+                }))
+                .ok();
+            install_ctx.request_repaint();
+        })
     })
     .await
     .map_err(|e| IntegrationErr {
@@ -572,7 +661,7 @@ async fn integrate_async(
         kind: IntegrationErrKind::Generic(e.into()),
     })??;
 
-    Ok(())
+    Ok(ApplyOutcome { skipped })
 }
 
 #[derive(Debug)]
@@ -633,6 +722,7 @@ impl LintMods {
                 Ok(report) => {
                     info!("lint mod report complete");
                     // the results dialog is the feedback, so no status line is set
+                    app.overlap_marks = overlap_marks(app, &report);
                     app.lint_report = Some(report);
                 }
                 Err(e) => match e.downcast::<IntegrationError>() {
@@ -695,7 +785,7 @@ async fn resolve_async_ordered(
         }
     });
 
-    store.fetch_mods_ordered(&urls, update, Some(tx)).await
+    store.fetch_mods(&urls, update, Some(tx)).await
 }
 
 #[derive(Debug)]

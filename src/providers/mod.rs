@@ -214,25 +214,9 @@ impl ModStore {
         }
     }
 
+    /// Fetches every mod and fails on the first error. Paths come back in the order of
+    /// `mods`, because callers pair them with their mod by position.
     pub async fn fetch_mods(
-        &self,
-        mods: &[&ModResolution],
-        update: bool,
-        tx: Option<Sender<FetchProgress>>,
-    ) -> Result<Vec<PathBuf>> {
-        use futures::stream::{self, StreamExt, TryStreamExt};
-
-        stream::iter(
-            mods.iter()
-                .map(|res| self.fetch_mod(res, update, tx.clone())),
-        )
-        .boxed() // without this the future becomes !Send https://github.com/rust-lang/rust/issues/104382
-        .buffer_unordered(5)
-        .try_collect::<Vec<_>>()
-        .await
-    }
-
-    pub async fn fetch_mods_ordered(
         &self,
         mods: &[&ModResolution],
         update: bool,
@@ -247,6 +231,26 @@ impl ModStore {
         .boxed() // without this the future becomes !Send https://github.com/rust-lang/rust/issues/104382
         .buffered(5)
         .try_collect::<Vec<_>>()
+        .await
+    }
+
+    /// Fetches every mod and reports failures per mod instead of cancelling the rest.
+    /// Results come back in the order of `mods`.
+    pub async fn fetch_mods_each(
+        &self,
+        mods: &[&ModResolution],
+        update: bool,
+        tx: Option<Sender<FetchProgress>>,
+    ) -> Vec<Result<PathBuf>> {
+        use futures::stream::{self, StreamExt};
+
+        stream::iter(
+            mods.iter()
+                .map(|res| self.fetch_mod(res, update, tx.clone())),
+        )
+        .boxed() // without this the future becomes !Send https://github.com/rust-lang/rust/issues/104382
+        .buffered(5)
+        .collect::<Vec<_>>()
         .await
     }
 
@@ -293,6 +297,19 @@ impl ModStore {
             .unwrap()
             .get_version_name(spec, self.cache.clone())
     }
+
+    pub fn get_latest_version(&self, spec: &ModSpecification) -> Option<LatestVersion> {
+        self.get_provider(&spec.url)
+            .ok()?
+            .get_latest_version(spec, self.cache.clone())
+    }
+}
+
+/// Newest version a provider knows for a mod, used to tell what an update check changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LatestVersion {
+    pub id: String,
+    pub name: Option<String>,
 }
 
 fn read_cache_metadata_or_default(cache_metadata_path: &PathBuf) -> Result<VersionAnnotatedCache> {
@@ -492,6 +509,14 @@ pub trait ModProvider: Send + Sync {
     fn get_mod_info(&self, spec: &ModSpecification, cache: ProviderCache) -> Option<ModInfo>;
     fn is_pinned(&self, spec: &ModSpecification, cache: ProviderCache) -> bool;
     fn get_version_name(&self, spec: &ModSpecification, cache: ProviderCache) -> Option<String>;
+    /// Newest version known for `spec`, for providers that track versions at all.
+    fn get_latest_version(
+        &self,
+        _spec: &ModSpecification,
+        _cache: ProviderCache,
+    ) -> Option<LatestVersion> {
+        None
+    }
 }
 
 #[derive(Clone)]
