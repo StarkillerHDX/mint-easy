@@ -213,8 +213,7 @@ fn is_file_locked(e: &anyhow::Error) -> bool {
         c.downcast_ref::<std::io::Error>()
             .map_or(false, |io| matches!(io.raw_os_error(), Some(32) | Some(33)))
     });
-    // fs_err (default features) hides the os error from the source chain but keeps
-    // std's stable, locale-independent "(os error N)" suffix in its message
+    // fs_err hides the code from the chain; std's "(os error N)" suffix is stable
     let text = format!("{e:#}");
     by_code || text.contains("(os error 32)") || text.contains("(os error 33)")
 }

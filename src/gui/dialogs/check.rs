@@ -159,7 +159,7 @@ impl App {
         self.state
             .mod_data
             .for_each_enabled_mod(&active_profile, |mc| mod_configs.push(mc.clone()));
-        // same ordering as the apply run, so the named conflict winner is the real one
+        // same ordering as the apply run, so the named winner is the real one
         mod_configs.sort_by_key(|k| -k.priority);
         let mods = mod_configs
             .into_iter()
@@ -434,7 +434,8 @@ impl App {
                     } else {
                         text.color(theme::TEXT_DIM)
                     };
-                    ui.label(text);
+                    // truncate, or a very long mod name widens the whole dialog
+                    ui.add(Label::new(text).truncate(true)).on_hover_text(name);
                     if winner {
                         ui.label(
                             RichText::new("this version is used")
@@ -464,11 +465,14 @@ fn problem_item(
 ) -> Option<ProblemAction> {
     let mut action = None;
     item_frame(ui, theme::ERR, |ui| {
-        ui.label(
-            RichText::new(format!("{name}: {}", problem.what))
-                .size(12.5)
-                .color(theme::TEXT_BRIGHT)
-                .strong(),
+        ui.add(
+            Label::new(
+                RichText::new(format!("{name}: {}", problem.what))
+                    .size(12.5)
+                    .color(theme::TEXT_BRIGHT)
+                    .strong(),
+            )
+            .wrap(true),
         );
         ui.label(RichText::new(&problem.detail).size(12.0).color(theme::TEXT_BY));
         ui.horizontal(|ui| {

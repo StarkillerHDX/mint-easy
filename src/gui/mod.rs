@@ -22,7 +22,6 @@ use std::{
 
 use anyhow::{anyhow, Result};
 use eframe::egui::{Label, RichText, Visuals};
-use eframe::epaint::Vec2;
 use eframe::{
     egui::{self, FontSelection, Layout, TextFormat, Ui},
     emath::{Align, Align2},
@@ -342,6 +341,21 @@ impl App {
                 "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
                 "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
                 "check" => app.start_check_mods(&cc.egui_ctx),
+                "modinfo" => {
+                    let profile = app.state.mod_data.active_profile.clone();
+                    let mut first = None;
+                    app.state.mod_data.for_each_enabled_mod(&profile, |mc| {
+                        if first.is_none() {
+                            first = app.state.store.get_mod_info(&mc.spec);
+                        }
+                    });
+                    if let Some(info) = first {
+                        if let Some(id) = info.modio_id {
+                            app.detailed_mod_info_windows
+                                .insert(id, WindowDetailedModInfo { info });
+                        }
+                    }
+                }
                 _ => {}
             }
         }

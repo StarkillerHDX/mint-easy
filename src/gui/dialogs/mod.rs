@@ -5,6 +5,7 @@ mod check;
 mod chrome;
 mod first_run;
 mod lints;
+mod mod_info;
 mod progress;
 mod settings;
 
@@ -342,121 +343,4 @@ impl App {
         }
     }
 
-    pub(super) fn show_detailed_mod_info(&mut self, ctx: &egui::Context, modio_id: u32) {
-        let mut to_remove = Vec::new();
-
-        if let Some(WindowDetailedModInfo { info }) = self.detailed_mod_info_windows.get(&modio_id) {
-            let mut open = true;
-
-            egui::Window::new(&info.name)
-                .open(&mut open)
-                .collapsible(false)
-                .movable(true)
-                // https://github.com/trumank/mint/pull/84#issuecomment-1688124034
-                .resizable(false)
-                .show(ctx, |ui| self.show_detailed_mod_info_inner(ui, modio_id));
-
-            if !open {
-                to_remove.push(modio_id);
-            }
-        }
-
-        for id in to_remove {
-            self.detailed_mod_info_windows.remove(&id);
-            self.mod_details.remove(&id);
-            self.fetch_mod_details_rid.remove(&id);
-            self.mod_details_thumbnail_texture_handle.remove(&id);
-        }
-    }
-
-    pub(super) fn show_detailed_mod_info_inner(&mut self, ui: &mut egui::Ui, modio_id: u32) {
-        if let Some(mod_details) = &self.mod_details.get(&modio_id) {
-            let scroll_area_height = (ui.available_height() - 60.0).clamp(0.0, f32::INFINITY);
-
-            egui::ScrollArea::vertical()
-                .max_height(scroll_area_height)
-                .max_width(f32::INFINITY)
-                .auto_shrink([false, false])
-                .stick_to_right(true)
-                .show(ui, |ui| {
-                    let texture: &egui::TextureHandle = self
-                        .mod_details_thumbnail_texture_handle
-                        .entry(modio_id)
-                        .or_insert_with(|| {
-                            ui.ctx().load_texture(
-                                format!("{} image", mod_details.r#mod.name),
-                                {
-                                    let image =
-                                        image::load_from_memory(&mod_details.thumbnail).unwrap();
-                                    let size = [image.width() as _, image.height() as _];
-                                    let image_buffer = image.to_rgb8();
-                                    let pixels = image_buffer.as_flat_samples();
-                                    egui::ColorImage::from_rgb(size, pixels.as_slice())
-                                },
-                                Default::default(),
-                            )
-                        });
-                    ui.vertical_centered(|ui| {
-                        ui.add(egui::Image::new(texture));
-                    });
-
-                    ui.heading("Uploader");
-                    ui.label(&mod_details.r#mod.submitted_by.username);
-                    ui.add_space(10.0);
-
-                    ui.heading("Description");
-                    if let Some(desc) = &mod_details.r#mod.description_plaintext {
-                        ui.label(desc);
-                    } else {
-                        ui.label("No description provided.");
-                    }
-                    ui.add_space(10.0);
-
-                    ui.heading("Versions and Changelog");
-                    ui.label(
-                        RichText::new("Only the 10 most recent versions are shown.")
-                            .color(Color32::GRAY),
-                    );
-                    egui::Grid::new("mod-details-available-versions")
-                        .spacing(Vec2::new(3.0, 10.0))
-                        .striped(true)
-                        .num_columns(2)
-                        .show(ui, |ui| {
-                            mod_details.versions.iter().for_each(|file| {
-                                if let Some(version) = &file.version {
-                                    ui.label(version);
-                                } else {
-                                    ui.label("Unknown version");
-                                }
-                                if let Some(changelog) = &file.changelog {
-                                    ui.add(Label::new(changelog).wrap(true));
-                                } else {
-                                    ui.label("N/A");
-                                }
-                                ui.end_row();
-                            });
-                        });
-                    ui.add_space(10.0);
-
-                    ui.heading("Files");
-                    if let Some(file) = &mod_details.r#mod.modfile {
-                        ui.horizontal(|ui| {
-                            if let Some(version) = &file.version {
-                                ui.label(version);
-                            } else {
-                                ui.label("Unknown version");
-                            }
-                            ui.hyperlink(&file.download.binary_url);
-                        });
-                    } else {
-                        ui.label("No files provided.");
-                    }
-                });
-        } else {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Fetching mod details from mod.io...");
-            });
-        }
-    }
 }
