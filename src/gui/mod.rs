@@ -399,7 +399,7 @@ impl App {
             app.update_rid = Some(MessageHandle {
                 rid: app.request_counter.next(),
                 handle: tokio::task::spawn(std::future::pending::<()>()),
-                state: updates::demo_progress(&app),
+                state: updates::demo_progress(&app, &c),
             });
         }
         if let Ok(p) = std::env::var("MINT_EASY_DEMO_PROGRESS") {

@@ -451,6 +451,8 @@ pub struct UpdateCheck {
     pub before: HashMap<ModSpecification, LatestVersion>,
     pub started: std::time::Instant,
     pub progress: Option<UpdateProgress>,
+    /// Set when every mod is read again instead of only the changed ones.
+    pub full: bool,
 }
 
 /// Progress of a running update check, forwarded from the provider.
@@ -517,6 +519,7 @@ impl UpdateCache {
                 before,
                 started: std::time::Instant::now(),
                 progress: None,
+                full,
             },
         });
     }

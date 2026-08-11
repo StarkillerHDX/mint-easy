@@ -74,19 +74,20 @@ impl App {
         rows
     }
 
-    /// Progress of a running check. Shown only once mods are really being read and
-    /// the run has lasted long enough to be worth a dialog.
+    /// Progress of a running check. A check that answers at once stays silent; a
+    /// longer one shows the question first and the count as soon as it exists.
     pub(super) fn show_update_progress(&mut self, ctx: &egui::Context) {
         let Some(handle) = &self.update_rid else {
             return;
         };
-        let Some(progress) = handle.state.progress else {
-            return;
-        };
-        if progress.total == 0 || handle.state.started.elapsed().as_millis() < 600 {
+        let counted = handle.state.progress.filter(|p| p.total > 0);
+        let waited = handle.state.started.elapsed().as_millis();
+        let show = if counted.is_some() { waited >= 600 } else { waited >= 1500 };
+        if !show {
             return;
         }
 
+        let full = handle.state.full;
         let mut cancel = false;
         // nothing sends messages during a rate-limit wait, so drive the countdown
         ctx.request_repaint_after(std::time::Duration::from_secs(1));
@@ -98,14 +99,30 @@ impl App {
             .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
                 ui.set_width(520.0);
-                let subtitle = format!("{} of {} mods", progress.done, progress.total);
-                dialog_header(ui, "Reading mods on mod.io", Some(&subtitle), false);
+                let subtitle = counted.map(|p| format!("{} of {} mods", p.done, p.total));
+                dialog_header(ui, "Checking for updates", subtitle.as_deref(), false);
 
                 egui::Frame::none()
                     .inner_margin(egui::Margin::symmetric(16.0, 14.0))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        progress_bar(ui, progress.done as f32 / progress.total as f32);
+                        match counted {
+                            Some(p) => progress_bar(ui, p.done as f32 / p.total as f32),
+                            None => {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(
+                                        RichText::new(if full {
+                                            "Asking mod.io about every mod in your list."
+                                        } else {
+                                            "Asking mod.io what changed since the last check."
+                                        })
+                                        .size(12.0)
+                                        .color(theme::TEXT_DIM),
+                                    );
+                                });
+                            }
+                        }
                         ui.add_space(8.0);
                         let waiting = crate::providers::modio::rate_limit_wait();
                         if waiting > 0 {
@@ -119,9 +136,11 @@ impl App {
                             );
                         } else {
                             ui.label(
-                                RichText::new(
-                                    "Only mods with something new are read, so the number can still grow.",
-                                )
+                                RichText::new(if full {
+                                    "Every mod is read again, so this takes a few minutes."
+                                } else {
+                                    "Only mods with something new are read, so the number can still grow."
+                                })
                                 .size(11.0)
                                 .color(theme::TEXT_FAINT),
                             );
@@ -221,7 +240,7 @@ impl App {
 }
 
 /// A check in mid-run for automated window captures, sized from the profile.
-pub(super) fn demo_progress(app: &App) -> message::UpdateCheck {
+pub(super) fn demo_progress(app: &App, which: &str) -> message::UpdateCheck {
     let mut total = 0;
     let profile = app.state.mod_data.active_profile.clone();
     app.state
@@ -230,10 +249,11 @@ pub(super) fn demo_progress(app: &App) -> message::UpdateCheck {
     message::UpdateCheck {
         before: HashMap::new(),
         started: std::time::Instant::now() - std::time::Duration::from_secs(5),
-        progress: Some(UpdateProgress {
+        progress: (which != "asking").then_some(UpdateProgress {
             done: total / 3,
             total,
         }),
+        full: which == "full",
     }
 }
 
