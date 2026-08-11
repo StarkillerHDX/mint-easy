@@ -221,6 +221,7 @@ impl App {
             let mut open = true;
             egui::Window::new(format!("Profile \"{profile}\""))
                 .open(&mut open)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     self.ui_profile(ui, profile);
                 });
@@ -240,6 +241,7 @@ impl App {
             egui::Window::new("About")
                 .open(&mut open)
                 .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     ui.add_space(10.);
                     ui.vertical_centered(|ui| {
@@ -300,6 +302,7 @@ impl App {
 
             egui::Window::new(format!("Notes: {}", mod_name))
                 .open(&mut open)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .collapsible(true)
                 .default_height(300.)
                 .resizable(false)

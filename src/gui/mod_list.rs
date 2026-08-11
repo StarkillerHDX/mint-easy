@@ -709,28 +709,53 @@ impl App {
 
             if let Some(index) = self.pending_delete {
                 if self.state.config.confirm_deletion {
-                    egui::Window::new("Delete Mod")
+                    let name = match profile.mods.get(index) {
+                        Some(ModOrGroup::Individual(mc)) => self
+                            .state
+                            .store
+                            .get_mod_info(&mc.spec)
+                            .map(|i| i.name)
+                            .unwrap_or_else(|| mc.spec.url.clone()),
+                        _ => "this mod".to_string(),
+                    };
+                    egui::Window::new("Remove mod")
                         .collapsible(false)
                         .resizable(false)
+                        // centred on the screen: available_rect is already shrunk by the bottom bar
+                        .pivot(Align2::CENTER_CENTER)
+                        .current_pos(ui.ctx().screen_rect().center())
                         .show(ui.ctx(), |ui| {
                             ui.add_space(10.);
-                            ui.label("Are you sure you want to delete this mod from the current profile? This cannot be undone.");
+                            // the name is authored elsewhere, so it must wrap inside a pinned width
+                            ui.set_max_width(420.0);
+                            ui.add(
+                                Label::new(
+                                    RichText::new(&name).color(theme::TEXT_BRIGHT).size(13.0),
+                                )
+                                .wrap(true),
+                            );
+                            ui.add(Label::new("Remove it from this profile? The mod itself is not deleted, and you can add it again.").wrap(true));
                             ui.add_space(10.);
 
-                            ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
-                                if ui
-                                    .add(egui::Button::new(RichText::new("Delete").color(Color32::WHITE)).fill(Color32::DARK_RED))
-                                    .clicked()
-                                {
-                                    profile.mods.remove(index);
-                                    ctx.needs_save = true;
-                                    self.pending_delete = None;
-                                }
+                            // fixed-height slot so the layout does not take all remaining height
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(ui.available_width(), 24.0),
+                                egui::Layout::right_to_left(Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add(egui::Button::new(RichText::new("Remove").color(Color32::WHITE)).fill(Color32::DARK_RED))
+                                        .clicked()
+                                    {
+                                        profile.mods.remove(index);
+                                        ctx.needs_save = true;
+                                        self.pending_delete = None;
+                                    }
 
-                                if ui.button("Cancel").clicked() {
-                                    self.pending_delete = None;
-                                }
-                            });
+                                    if ui.button("Cancel").clicked() {
+                                        self.pending_delete = None;
+                                    }
+                                },
+                            );
                         });
                 } else {
                     profile.mods.remove(index);

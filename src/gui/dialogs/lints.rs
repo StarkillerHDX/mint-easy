@@ -10,6 +10,7 @@ impl App {
             egui::Window::new("Check options")
                 .open(&mut open)
                 .resizable(false)
+                .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         egui::Grid::new("lints-toggle-grid").show(ui, |ui| {
