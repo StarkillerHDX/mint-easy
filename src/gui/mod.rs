@@ -11,7 +11,7 @@ mod toggle_switch;
 //#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // hide console window on Windows in release
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 use std::time::Instant;
 use std::{
@@ -21,7 +21,7 @@ use std::{
 };
 
 use anyhow::{anyhow, Result};
-use eframe::egui::{CollapsingHeader, Label, RichText, Visuals};
+use eframe::egui::{Label, RichText, Visuals};
 use eframe::epaint::Vec2;
 use eframe::{
     egui::{self, FontSelection, Layout, TextFormat, Ui},
@@ -34,7 +34,7 @@ use tokio::{
     sync::mpsc::{self, Receiver, Sender},
     task::JoinHandle,
 };
-use tracing::{debug, trace};
+use tracing::debug;
 
 use crate::mod_lints::{LintId, LintReport, SplitAssetPair};
 use crate::state::SortingConfig;
@@ -171,6 +171,7 @@ pub struct App {
     lint_rid: Option<MessageHandle<()>>,
     lint_report_window: Option<WindowLintReport>,
     lint_report: Option<LintReport>,
+    check_scanned: usize,
     lints_toggle_window: Option<WindowLintsToggle>,
     lint_options: LintOptions,
     pending_delete: Option<usize>,
@@ -184,7 +185,6 @@ pub struct App {
     fetch_thumbnail_rid: HashMap<u32, MessageHandle<()>>,
 }
 
-#[derive(Default)]
 struct LintOptions {
     archive_with_multiple_paks: bool,
     archive_with_only_non_pak_files: bool,
@@ -196,6 +196,47 @@ struct LintOptions {
     non_asset_files: bool,
     split_asset_pairs: bool,
     unmodified_game_assets: bool,
+}
+
+impl Default for LintOptions {
+    // every check runs unless the user turns one off
+    fn default() -> Self {
+        Self {
+            archive_with_multiple_paks: true,
+            archive_with_only_non_pak_files: true,
+            asset_register_bin: true,
+            conflicting: true,
+            empty_archive: true,
+            outdated_pak_version: true,
+            shader_files: true,
+            non_asset_files: true,
+            split_asset_pairs: true,
+            unmodified_game_assets: true,
+        }
+    }
+}
+
+impl LintOptions {
+    fn enabled_set(&self) -> BTreeSet<LintId> {
+        [
+            (LintId::ARCHIVE_WITH_MULTIPLE_PAKS, self.archive_with_multiple_paks),
+            (
+                LintId::ARCHIVE_WITH_ONLY_NON_PAK_FILES,
+                self.archive_with_only_non_pak_files,
+            ),
+            (LintId::ASSET_REGISTRY_BIN, self.asset_register_bin),
+            (LintId::CONFLICTING, self.conflicting),
+            (LintId::EMPTY_ARCHIVE, self.empty_archive),
+            (LintId::OUTDATED_PAK_VERSION, self.outdated_pak_version),
+            (LintId::SHADER_FILES, self.shader_files),
+            (LintId::NON_ASSET_FILES, self.non_asset_files),
+            (LintId::SPLIT_ASSET_PAIRS, self.split_asset_pairs),
+            (LintId::UNMODIFIED_GAME_ASSETS, self.unmodified_game_assets),
+        ]
+        .into_iter()
+        .filter_map(|(lint, enabled)| enabled.then_some(lint))
+        .collect()
+    }
 }
 
 struct LastAction {
@@ -281,6 +322,7 @@ impl App {
             lint_rid: None,
             lint_report_window: None,
             lint_report: None,
+            check_scanned: 0,
             lints_toggle_window: None,
             lint_options: LintOptions::default(),
             pending_delete: None,
@@ -299,6 +341,7 @@ impl App {
             match w.as_str() {
                 "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
                 "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
+                "check" => app.start_check_mods(&cc.egui_ctx),
                 _ => {}
             }
         }
@@ -529,7 +572,7 @@ impl eframe::App for App {
         self.show_settings(ctx);
         self.show_notes(ctx);
         self.show_lints_toggle(ctx);
-        self.show_lint_report(ctx);
+        self.show_check_results(ctx);
 
         let modio_ids = self
             .detailed_mod_info_windows
@@ -619,11 +662,14 @@ impl eframe::App for App {
                     ui.spinner();
                 }
                 if ui
-                    .button("CHECK MODS")
-                    .on_hover_text("Scan this profile for mod conflicts and broken files")
+                    .add_enabled(
+                        self.lint_rid.is_none(),
+                        egui::Button::new("CHECK MODS"),
+                    )
+                    .on_hover_text("Scan this profile for overlapping mods and broken files")
                     .clicked()
                 {
-                    self.lints_toggle_window = Some(WindowLintsToggle);
+                    self.start_check_mods(ctx);
                 }
                 if ui
                     .button("\u{2699}")

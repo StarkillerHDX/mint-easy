@@ -531,9 +531,8 @@ impl LintMods {
             match self.result {
                 Ok(report) => {
                     info!("lint mod report complete");
+                    // the results dialog is the feedback, so no status line is set
                     app.lint_report = Some(report);
-                    app.last_action =
-                        Some(LastAction::success("Mod lint report complete".to_string()));
                 }
                 Err(e) => match e.downcast::<IntegrationError>() {
                     Ok(IntegrationError::NoProvider { url: _, factory }) => {
@@ -544,10 +543,11 @@ impl LintMods {
                     Err(e) => {
                         error!("{:#?}\n{}", e, e.backtrace());
                         app.banner = Some(friendly_error(BannerSource::CheckMods, &e, None));
+                        app.lint_report_window = None;
                     }
                 },
             }
-            app.integrate_rid = None;
+            app.lint_rid = None;
         }
     }
 }

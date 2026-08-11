@@ -1,6 +1,7 @@
 // Dialog windows: provider parameters, profiles, settings, first run, about,
 // notes, mod info.
 
+mod check;
 mod chrome;
 mod first_run;
 mod lints;
