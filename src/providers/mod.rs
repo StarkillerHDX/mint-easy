@@ -280,6 +280,14 @@ impl ModStore {
         Ok(())
     }
 
+    /// Drops the "checked until" mark, so the next update reads every mod again.
+    pub fn forget_last_update(&self) {
+        let providers = self.providers.read().unwrap().clone();
+        for provider in providers.values() {
+            provider.forget_last_update(self.cache.clone());
+        }
+    }
+
     pub fn get_mod_info(&self, spec: &ModSpecification) -> Option<ModInfo> {
         self.get_provider(&spec.url)
             .ok()?
@@ -509,6 +517,8 @@ pub trait ModProvider: Send + Sync {
     fn get_mod_info(&self, spec: &ModSpecification, cache: ProviderCache) -> Option<ModInfo>;
     fn is_pinned(&self, spec: &ModSpecification, cache: ProviderCache) -> bool;
     fn get_version_name(&self, spec: &ModSpecification, cache: ProviderCache) -> Option<String>;
+    /// Forgets when this provider last checked, for providers that check incrementally.
+    fn forget_last_update(&self, _cache: ProviderCache) {}
     /// Newest version known for `spec`, for providers that track versions at all.
     fn get_latest_version(
         &self,

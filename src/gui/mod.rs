@@ -563,7 +563,7 @@ impl App {
                 self.banner = None;
                 match source {
                     BannerSource::Apply => self.start_apply(ctx),
-                    BannerSource::Update => message::UpdateCache::send(self),
+                    BannerSource::Update => message::UpdateCache::send(self, false),
                     BannerSource::Uninstall => self.start_uninstall(),
                     BannerSource::AddMod => {
                         message::ResolveMods::send(self, ctx, self.parse_mods(), false)
@@ -687,10 +687,14 @@ impl eframe::App for App {
 
                         if ui
                             .button("CHECK UPDATES")
-                            .on_hover_text("Ask mod.io for new versions of your mods and download them")
+                            .on_hover_text(
+                                "Ask mod.io what changed since the last check. Quick, because \
+                                 only the changed mods are read again. The settings have a full \
+                                 re-check.",
+                            )
                             .clicked()
                         {
-                            message::UpdateCache::send(self);
+                            message::UpdateCache::send(self, false);
                         }
 
                         ui.add_enabled_ui(self.state.config.drg_pak_path.is_some(), |ui| {

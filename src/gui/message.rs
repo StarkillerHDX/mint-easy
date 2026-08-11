@@ -446,11 +446,16 @@ pub struct UpdateCheck {
 }
 
 impl UpdateCache {
-    pub fn send(app: &mut App) {
+    /// `full` drops the checked-until mark first, so every mod is read again
+    /// instead of only those mod.io reports as changed.
+    pub fn send(app: &mut App, full: bool) {
         let rid = app.request_counter.next();
         let tx = app.tx.clone();
         let store = app.state.store.clone();
         let before = app.profile_versions();
+        if full {
+            store.forget_last_update();
+        }
         let handle = tokio::spawn(async move {
             let res = store.update_cache().await;
             tx.send(Message::UpdateCache(UpdateCache { rid, result: res }))
@@ -460,6 +465,11 @@ impl UpdateCache {
         app.last_action = None;
         app.banner = None;
         app.updates_found = None;
+        if full {
+            app.last_action = Some(LastAction::success(
+                "Reading every mod on mod.io. This can take a few minutes".to_string(),
+            ));
+        }
         app.update_rid = Some(MessageHandle {
             rid,
             handle,
@@ -479,9 +489,11 @@ impl UpdateCache {
                         .unwrap_or_default();
                     let rows = app.updates_since(&before);
                     if rows.is_empty() {
-                        app.last_action = Some(LastAction::success(
-                            "Everything is up to date".to_string(),
-                        ));
+                        // name the number, or a check that finishes in a second reads as a no-op
+                        app.last_action = Some(LastAction::success(format!(
+                            "Asked mod.io about {} mods, no new versions",
+                            before.len()
+                        )));
                     } else {
                         app.updates_found = Some(UpdatesFound { rows });
                     }

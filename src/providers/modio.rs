@@ -865,6 +865,14 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
         })
     }
 
+    fn forget_last_update(&self, cache: ProviderCache) {
+        cache
+            .write()
+            .unwrap()
+            .get_mut::<ModioCache>(MODIO_PROVIDER_ID)
+            .last_update_time = None;
+    }
+
     // A pinned spec names its own file, so the mod's latest version does not apply to it.
     fn get_latest_version(
         &self,

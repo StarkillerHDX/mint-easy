@@ -68,8 +68,13 @@ const TOPICS: &[(&str, &[Point])] = &[
                  after you press APPLY CHANGES, so press it after every change.",
             ),
             Point::Text(
-                "CHECK UPDATES asks mod.io for newer versions of the mods in your profile. When \
-                 it finds some, a card lists them and one button installs them all.",
+                "CHECK UPDATES asks mod.io what changed since the last check, so it usually \
+                 finishes in a second and says how many mods it asked about. When it finds new \
+                 versions, a card lists them and one button installs them all.",
+            ),
+            Point::Text(
+                "If you think an update was missed, use \"Check all again\" in the settings. It \
+                 reads every mod from scratch and takes a few minutes.",
             ),
             Point::Text(
                 "A profile is one list of mods. Keep one for playing alone and one for your \

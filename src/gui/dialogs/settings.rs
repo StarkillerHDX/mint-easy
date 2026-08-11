@@ -125,6 +125,7 @@ impl App {
         let mut open_token_dialog = false;
         let mut do_save = false;
         let mut do_close = false;
+        let mut do_full_check = false;
         let mut open_folder: Option<PathBuf> = None;
 
         let window = self.settings_window.as_mut().unwrap();
@@ -242,6 +243,31 @@ impl App {
                         if ui.add(toggle_switch(&mut config.confirm_deletion)).changed() {
                             config.save().unwrap();
                         }
+                    });
+                    ui.horizontal(|ui| {
+                        form_label(
+                            ui,
+                            130.0,
+                            "Update check",
+                            Some("How CHECK UPDATES looks for new versions"),
+                        );
+                        ui.label(
+                            RichText::new("Only mods mod.io reports as changed")
+                                .size(12.0)
+                                .color(theme::TEXT),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui
+                                .button("Check all again")
+                                .on_hover_text(
+                                    "Read every mod on mod.io from scratch. Takes a few minutes \
+                                     and is the way to catch an update that was missed.",
+                                )
+                                .clicked()
+                            {
+                                do_full_check = true;
+                            }
+                        });
                     });
                     ui.horizontal(|ui| {
                         form_label(ui, 130.0, "Color scheme", None);
@@ -363,6 +389,11 @@ impl App {
         }
         if open_token_dialog {
             self.open_modio_token_dialog();
+        }
+        if do_full_check {
+            // the run is watched from the main window, not from behind this dialog
+            self.settings_window = None;
+            message::UpdateCache::send(self, true);
         }
     }
 
