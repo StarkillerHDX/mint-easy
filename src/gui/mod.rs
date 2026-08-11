@@ -192,6 +192,8 @@ pub struct App {
     thumbnail_textures: HashMap<u32, egui::TextureHandle>,
     thumbnail_failed: HashSet<u32>,
     fetch_thumbnail_rid: HashMap<u32, MessageHandle<()>>,
+    /// Forces the drag-drop overlay on, since a capture cannot produce a real drag.
+    demo_drop: bool,
 }
 
 struct LintOptions {
@@ -349,12 +351,14 @@ impl App {
             thumbnail_textures: HashMap::default(),
             thumbnail_failed: HashSet::default(),
             fetch_thumbnail_rid: HashMap::default(),
+            demo_drop: std::env::var_os("MINT_EASY_DEMO_DROP").is_some(),
         };
 
         // Test hooks so automated window captures can show a dialog or banner.
         if let Ok(w) = std::env::var("MINT_EASY_OPEN_WINDOW") {
             match w.as_str() {
                 "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
+                "about" => app.about_window = Some(WindowAbout),
                 "help" => app.help_window = Some(WindowHelp),
                 "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
                 "check" => app.start_check_mods(&cc.egui_ctx),
@@ -556,6 +560,56 @@ impl App {
             self.window_provider_parameters =
                 Some(WindowProviderParameters::new(factory, &self.state));
         }
+    }
+
+    /// One answer for both the overlay and the drop itself, so they cannot disagree.
+    fn accepts_dropped_files(&self) -> bool {
+        self.integrate_rid.is_none()
+            && self.update_rid.is_none()
+            && self.first_run_window.is_none()
+    }
+
+    /// Shown while files are dragged over the window, naming the profile they land in.
+    fn ui_drop_overlay(&self, ctx: &egui::Context) {
+        let hovering = self.demo_drop || ctx.input(|i| !i.raw.hovered_files.is_empty());
+        if !hovering || !self.accepts_dropped_files() {
+            return;
+        }
+
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("drop_overlay"),
+        ));
+        let rect = ctx.screen_rect();
+        painter.rect_filled(rect, 0.0, theme::DROP_SCRIM);
+        painter.rect_filled(rect, 0.0, theme::DROP_TINT);
+
+        let frame = rect.shrink(12.0);
+        let stroke = egui::Stroke::new(2.0, theme::ACCENT);
+        for [a, b] in [
+            [frame.left_top(), frame.right_top()],
+            [frame.right_top(), frame.right_bottom()],
+            [frame.left_bottom(), frame.right_bottom()],
+            [frame.left_top(), frame.left_bottom()],
+        ] {
+            painter.extend(egui::Shape::dashed_line(&[a, b], stroke, 8.0, 6.0));
+        }
+
+        // offsets are uneven because Bahnschrift's line box sits high, as in glyph_centered
+        painter.text(
+            rect.center() + egui::vec2(0.0, -1.0),
+            Align2::CENTER_BOTTOM,
+            format!("Drop to add to \"{}\"", self.state.mod_data.active_profile),
+            egui::FontId::proportional(14.0),
+            theme::ACCENT,
+        );
+        painter.text(
+            rect.center() + egui::vec2(0.0, 8.0),
+            Align2::CENTER_TOP,
+            ".pak and .zip files are added as local mods",
+            egui::FontId::proportional(11.0),
+            theme::TEXT_DIM,
+        );
     }
 
     fn handle_banner_action(&mut self, ctx: &egui::Context, action: BannerAction) {
@@ -1049,12 +1103,9 @@ impl eframe::App for App {
 
             // must access memory outside of input lock to prevent deadlock
             let is_anything_focused = ctx.memory(|m| m.focused().is_some());
+            let accepts_files = self.accepts_dropped_files();
             ctx.input(|i| {
-                if !i.raw.dropped_files.is_empty()
-                    && self.integrate_rid.is_none()
-                    && self.update_rid.is_none()
-                    && self.first_run_window.is_none()
-                {
+                if !i.raw.dropped_files.is_empty() && accepts_files {
                     let mut mods = String::new();
                     for f in i
                         .raw
@@ -1099,6 +1150,7 @@ impl eframe::App for App {
                 }
             });
         });
+        self.ui_drop_overlay(ctx);
     }
 }
 

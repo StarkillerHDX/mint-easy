@@ -22,6 +22,10 @@ pub(super) const TEXT_BY: Color32 = Color32::from_rgb(0x8a, 0x84, 0x7b);
 pub(super) const KNOB_OFF: Color32 = Color32::from_rgb(0x4a, 0x45, 0x3e);
 pub(super) const ACCENT: Color32 = Color32::from_rgb(0xf7, 0xa0, 0x1f);
 pub(super) const ACCENT_FAINT: Color32 = Color32::from_rgba_premultiplied(33, 21, 4, 0x22);
+// Drag-drop overlay: a scrim so the list underneath stops competing, plus the accent tint.
+pub(super) const DROP_SCRIM: Color32 = Color32::from_rgba_premultiplied(7, 7, 7, 240);
+pub(super) const DROP_TINT: Color32 = Color32::from_rgba_premultiplied(15, 10, 2, 16);
+
 pub(super) const OK: Color32 = Color32::from_rgb(0x7f, 0xbf, 0x6a);
 pub(super) const WARN: Color32 = Color32::from_rgb(0xe0, 0xb0, 0x50);
 pub(super) const ERR: Color32 = Color32::from_rgb(0xe0, 0x6a, 0x50);
