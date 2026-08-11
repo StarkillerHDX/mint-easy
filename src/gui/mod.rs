@@ -161,6 +161,8 @@ pub struct App {
     focus_search: bool,
     settings_window: Option<WindowSettings>,
     first_run_window: Option<WindowFirstRun>,
+    import_window: Option<WindowImport>,
+    import_rid: Option<MessageHandle<()>>,
     banner: Option<Banner>,
     about_window: Option<WindowAbout>,
     notes_window: HashMap<String, WindowNotes>,
@@ -312,6 +314,8 @@ impl App {
             focus_search: false,
             settings_window: None,
             first_run_window,
+            import_window: None,
+            import_rid: None,
             banner: None,
             about_window: None,
             notes_window: HashMap::default(),
@@ -341,6 +345,7 @@ impl App {
                 "settings" => app.settings_window = Some(WindowSettings::new(&app.state)),
                 "firstrun" => app.first_run_window = Some(WindowFirstRun::new(&app.state)),
                 "check" => app.start_check_mods(&cc.egui_ctx),
+                "import" => app.start_import(&cc.egui_ctx),
                 "modinfo" => {
                     let profile = app.state.mod_data.active_profile.clone();
                     let mut first = None;
@@ -532,7 +537,8 @@ impl App {
                     BannerSource::AddMod => {
                         message::ResolveMods::send(self, ctx, self.parse_mods(), false)
                     }
-                    BannerSource::CheckMods => self.lints_toggle_window = Some(WindowLintsToggle),
+                    BannerSource::CheckMods => self.start_check_mods(ctx),
+                    BannerSource::Import => self.start_import(ctx),
                 }
             }
             BannerAction::RemoveMod(url) => {
@@ -579,6 +585,7 @@ impl eframe::App for App {
         // begin draw
 
         self.show_first_run(ctx);
+        self.show_import(ctx);
         self.show_apply_progress(ctx);
         self.show_provider_parameters(ctx);
         self.show_profile_windows(ctx);
@@ -799,6 +806,9 @@ impl eframe::App for App {
                 self.state.mod_data.save().unwrap();
             }
 
+            // re-read: the row above can delete or rename the active profile
+            let active_profile = self.state.mod_data.active_profile.clone();
+
             ui.separator();
 
             ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {
@@ -837,6 +847,28 @@ impl eframe::App for App {
 
                 if self.resolve_mod_rid.is_some() {
                     ui.spinner();
+                }
+
+                let has_token = self
+                    .state
+                    .config
+                    .provider_parameters
+                    .get("modio")
+                    .and_then(|p| p.get("oauth"))
+                    .is_some_and(|t| !t.is_empty());
+                let import = ui
+                    .add_enabled(
+                        has_token && self.import_rid.is_none(),
+                        egui::Button::new("IMPORT MY MODS"),
+                    )
+                    .on_hover_text("Add the mods you are subscribed to on mod.io");
+                if import
+                    .on_disabled_hover_text(
+                        "Add your mod.io access token in the settings first.",
+                    )
+                    .clicked()
+                {
+                    self.start_import(ctx);
                 }
 
                 // define multiline layouter to be able to show multiple lines in a single line widget

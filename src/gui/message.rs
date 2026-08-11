@@ -48,6 +48,7 @@ pub enum Message {
     LintMods(LintMods),
     FetchModDetails(FetchModDetails),
     FetchThumbnail(FetchThumbnail),
+    ImportSubscriptions(ImportSubscriptions),
 }
 
 impl Message {
@@ -61,8 +62,108 @@ impl Message {
             Self::LintMods(msg) => msg.receive(app),
             Self::FetchModDetails(msg) => msg.receive(app),
             Self::FetchThumbnail(msg) => msg.receive(app),
+            Self::ImportSubscriptions(msg) => msg.receive(app),
         }
     }
+}
+
+/// One mod the signed-in account is subscribed to on mod.io.
+#[derive(Debug, Clone)]
+pub struct SubscribedMod {
+    pub id: u32,
+    pub name_id: String,
+    pub name: String,
+}
+
+impl SubscribedMod {
+    pub fn spec_url(&self) -> String {
+        format!("https://mod.io/g/drg/m/{}#{}", self.name_id, self.id)
+    }
+}
+
+#[derive(Debug)]
+pub struct ImportSubscriptions {
+    rid: RequestID,
+    result: Result<Vec<SubscribedMod>>,
+}
+
+impl ImportSubscriptions {
+    pub fn send(app: &mut App, ctx: &egui::Context) {
+        let token = app
+            .state
+            .config
+            .provider_parameters
+            .get("modio")
+            .and_then(|p| p.get("oauth"))
+            .cloned()
+            .unwrap_or_default();
+        let rid = app.request_counter.next();
+        let tx = app.tx.clone();
+        let ctx = ctx.clone();
+        let handle = tokio::task::spawn(async move {
+            let result = fetch_subscriptions(token).await;
+            tx.send(Message::ImportSubscriptions(ImportSubscriptions { rid, result }))
+                .await
+                .unwrap();
+            ctx.request_repaint();
+        });
+        app.import_rid = Some(MessageHandle {
+            rid,
+            handle,
+            state: (),
+        });
+    }
+
+    fn receive(self, app: &mut App) {
+        if Some(self.rid) != app.import_rid.as_ref().map(|r| r.rid) {
+            return;
+        }
+        app.import_rid = None;
+        match self.result {
+            Ok(mods) => {
+                info!("found {} subscribed mods", mods.len());
+                if let Some(window) = &mut app.import_window {
+                    window.set_found(mods);
+                }
+            }
+            Err(e) => {
+                error!("{:#?}", e);
+                app.import_window = None;
+                app.banner = Some(friendly_error(BannerSource::Import, &e, None));
+            }
+        }
+    }
+}
+
+async fn fetch_subscriptions(token: String) -> Result<Vec<SubscribedMod>> {
+    use crate::providers::modio::{LoggingMiddleware, MODIO_DRG_ID};
+    use modio::filter::Eq;
+    use modio::user::filters::subscriptions::GameId;
+    use modio::{Credentials, Modio};
+
+    if token.trim().is_empty() {
+        anyhow::bail!("no mod.io access token is set");
+    }
+
+    let client = reqwest_middleware::ClientBuilder::new(reqwest::Client::new())
+        .with::<LoggingMiddleware>(Default::default())
+        .build();
+    let modio = Modio::new(Credentials::with_token("", token), client)?;
+
+    let mods = modio
+        .user()
+        .subscriptions(GameId::eq(MODIO_DRG_ID))
+        .collect()
+        .await?;
+
+    Ok(mods
+        .into_iter()
+        .map(|m| SubscribedMod {
+            id: m.id,
+            name_id: m.name_id,
+            name: m.name,
+        })
+        .collect())
 }
 
 /// Merge phase of an apply run: how many of the mods are written into the pak.

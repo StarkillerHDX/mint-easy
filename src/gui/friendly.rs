@@ -14,6 +14,7 @@ pub(super) enum BannerSource {
     AddMod,
     CheckMods,
     Uninstall,
+    Import,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,10 +61,14 @@ pub(super) fn friendly_error(
     let technical = format!("{e:#}");
 
     if is_auth_error(e) {
+        let sub = match source {
+            BannerSource::Import => "Renew your mod.io login to read your account.",
+            _ => "Installed mods keep working. Renew to download updates.",
+        };
         return Banner {
             kind: BannerKind::Attention,
             headline: "mod.io login expired.".into(),
-            sub: "Installed mods keep working. Renew to download updates.".into(),
+            sub: sub.into(),
             buttons: vec![BannerButton {
                 label: "RENEW",
                 action: BannerAction::RenewToken,
@@ -162,6 +167,7 @@ pub(super) fn friendly_error(
         BannerSource::AddMod => "The mod was not added.",
         BannerSource::CheckMods => "The scan did not finish.",
         BannerSource::Uninstall => "Mods may still be installed.",
+        BannerSource::Import => "Nothing was added to your profile.",
     };
     Banner {
         fold_label: "Technical details",

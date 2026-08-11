@@ -4,6 +4,7 @@
 mod check;
 mod chrome;
 mod first_run;
+mod import;
 mod lints;
 mod mod_info;
 mod progress;
@@ -12,6 +13,7 @@ mod settings;
 use super::*;
 
 pub(in crate::gui) use first_run::WindowFirstRun;
+pub(in crate::gui) use import::WindowImport;
 pub(in crate::gui) use progress::{demo_state, ApplyPhase, ApplyProgress, ApplySummary};
 pub(in crate::gui) use settings::{TokenStatus, WindowSettings};
 

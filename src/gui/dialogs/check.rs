@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::chrome::{dialog_header, divider};
+use super::chrome::{dialog_header, divider, max_body_height};
 use super::*;
 
 /// Mods that write at least one common file, in load order (first one wins).
@@ -233,7 +233,7 @@ impl App {
                 let problems = mod_problems(report);
 
                 egui::ScrollArea::vertical()
-                    .max_height(460.0)
+                    .max_height(max_body_height(ui, 190.0))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         if !overlaps.is_empty() {

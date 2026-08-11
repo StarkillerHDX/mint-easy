@@ -71,6 +71,12 @@ pub(in crate::gui) fn accent_button(ui: &mut Ui, label: &str) -> egui::Response 
     )
 }
 
+/// Height a scrolling dialog body may take before the window outgrows the app
+/// window; `reserved` covers that dialog's header, footer and margins.
+pub(in crate::gui) fn max_body_height(ui: &Ui, reserved: f32) -> f32 {
+    (ui.ctx().screen_rect().height() - reserved).max(120.0)
+}
+
 /// Padded content block for one settings section.
 pub(in crate::gui) fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     egui::Frame::none()

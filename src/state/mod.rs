@@ -11,6 +11,7 @@ use anyhow::{bail, Context, Result};
 use fs_err as fs;
 use mint_lib::DRGInstallation;
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
 use crate::{
     gui::GuiTheme,
@@ -375,6 +376,10 @@ impl ModData!["0.2.0"] {
 
     pub fn remove_active_profile(&mut self) {
         self.profiles.remove(&self.active_profile);
+        // there is always at least one profile, so nothing can select a missing one
+        if self.profiles.is_empty() {
+            self.profiles.insert("default".to_string(), Default::default());
+        }
         self.active_profile = self.profiles.keys().next().unwrap().to_string();
     }
 }
@@ -651,7 +656,7 @@ fn read_mod_data_or_default(
         Err(e) => Err(e).context("failed to read `mod_data`.json")?,
     };
 
-    let mod_data = match mod_data {
+    let mut mod_data = match mod_data {
         MaybeVersionedModData::Legacy(legacy) => VersionAnnotatedModData::V0_1_0(legacy.into()),
         MaybeVersionedModData::Versioned(v) => match v {
             VersionAnnotatedModData::V0_0_0(md) => VersionAnnotatedModData::V0_1_0(md.into()),
@@ -659,6 +664,22 @@ fn read_mod_data_or_default(
             VersionAnnotatedModData::V0_2_0(md) => VersionAnnotatedModData::V0_2_0(md),
         },
     };
+
+    // every lookup unwraps on the active profile, so it must name one that exists
+    {
+        let md = mod_data.deref_mut();
+        if md.profiles.is_empty() {
+            md.profiles.insert("default".to_string(), Default::default());
+        }
+        if !md.profiles.contains_key(&md.active_profile) {
+            let fallback = md.profiles.keys().next().unwrap().to_string();
+            warn!(
+                "active profile {:?} does not exist, falling back to {:?}",
+                md.active_profile, fallback
+            );
+            md.active_profile = fallback;
+        }
+    }
 
     Ok(mod_data)
 }

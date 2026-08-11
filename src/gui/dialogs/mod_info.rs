@@ -3,7 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::chrome::divider;
+use super::chrome::{divider, max_body_height};
 use super::*;
 
 impl App {
@@ -61,7 +61,7 @@ impl App {
                 let m = &details.r#mod;
 
                 egui::ScrollArea::vertical()
-                    .max_height(520.0)
+                    .max_height(max_body_height(ui, 150.0))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         egui::Frame::none()

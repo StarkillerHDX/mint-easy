@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::chrome::{dialog_header, divider};
+use super::chrome::{dialog_header, divider, max_body_height};
 use super::*;
 
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
@@ -213,26 +213,35 @@ fn download_phase(ui: &mut Ui, app: &App, state: &ApplyProgress, cancel: &mut bo
             progress_bar(ui, fraction);
             ui.add_space(10.0);
 
-            for spec in &state.download_order {
-                let name = app
-                    .state
-                    .store
-                    .get_mod_info(spec)
-                    .map(|i| i.name)
-                    .unwrap_or_else(|| spec.url.clone());
-                let (mark, color, right) = match state.fetch.get(spec) {
-                    Some(SpecFetchProgress::Complete) => {
-                        (Mark::Done, theme::OK, mb(state.completed_size(spec)))
+            // scrolls instead of growing: a large update lists dozens of mods
+            egui::ScrollArea::vertical()
+                .max_height(max_body_height(ui, 250.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for spec in &state.download_order {
+                        let name = app
+                            .state
+                            .store
+                            .get_mod_info(spec)
+                            .map(|i| i.name)
+                            .unwrap_or_else(|| spec.url.clone());
+                        let (mark, color, right) = match state.fetch.get(spec) {
+                            Some(SpecFetchProgress::Complete) => {
+                                (Mark::Done, theme::OK, mb(state.completed_size(spec)))
+                            }
+                            Some(SpecFetchProgress::Progress { progress, size }) => (
+                                Mark::Current,
+                                theme::ACCENT,
+                                format!("{} of {}", mb(*progress), mb(*size)),
+                            ),
+                            None => (Mark::Queued, theme::TEXT_FAINT, "queued".to_string()),
+                        };
+                        let res = mod_line(ui, mark, color, &name, &right);
+                        if mark == Mark::Current {
+                            res.scroll_to_me(Some(Align::Center));
+                        }
                     }
-                    Some(SpecFetchProgress::Progress { progress, size }) => (
-                        Mark::Current,
-                        theme::ACCENT,
-                        format!("{} of {}", mb(*progress), mb(*size)),
-                    ),
-                    None => (Mark::Queued, theme::TEXT_FAINT, "queued".to_string()),
-                };
-                mod_line(ui, mark, color, &name, &right);
-            }
+                });
         });
     divider(ui);
 
@@ -335,7 +344,7 @@ enum Mark {
     Queued,
 }
 
-fn mod_line(ui: &mut Ui, mark: Mark, color: Color32, name: &str, right: &str) {
+fn mod_line(ui: &mut Ui, mark: Mark, color: Color32, name: &str, right: &str) -> egui::Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 18.0), egui::Sense::hover());
@@ -367,11 +376,14 @@ fn mod_line(ui: &mut Ui, mark: Mark, color: Color32, name: &str, right: &str) {
                 );
             }
         }
-        ui.label(RichText::new(name).size(12.0).color(color));
+        // truncate, or a long mod name widens the dialog
+        ui.add(Label::new(RichText::new(name).size(12.0).color(color)).truncate(true))
+            .on_hover_text(name);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new(right).size(12.0).color(theme::TEXT_FAINT));
         });
-    });
+    })
+    .response
 }
 
 fn mb(bytes: u64) -> String {
