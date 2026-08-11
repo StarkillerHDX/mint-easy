@@ -1,7 +1,9 @@
 // The "Updates found" card: what an update check changed for the mods in the
 // active profile, with one action that installs the new versions.
 
+use super::dialogs::{dialog_header, divider, progress_bar};
 use super::*;
+use crate::providers::UpdateProgress;
 
 /// One mod whose newest version changed during the update check.
 pub(super) struct UpdateRow {
@@ -72,6 +74,69 @@ impl App {
         rows
     }
 
+    /// Progress of a running check. Shown only once mods are really being read and
+    /// the run has lasted long enough to be worth a dialog.
+    pub(super) fn show_update_progress(&mut self, ctx: &egui::Context) {
+        let Some(handle) = &self.update_rid else {
+            return;
+        };
+        let Some(progress) = handle.state.progress else {
+            return;
+        };
+        if progress.total == 0 || handle.state.started.elapsed().as_millis() < 600 {
+            return;
+        }
+
+        let mut cancel = false;
+        egui::Window::new("update-progress")
+            .title_bar(false)
+            .resizable(false)
+            .collapsible(false)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::ZERO))
+            .show(ctx, |ui| {
+                ui.set_width(520.0);
+                let subtitle = format!("{} of {} mods", progress.done, progress.total);
+                dialog_header(ui, "Reading mods on mod.io", Some(&subtitle), false);
+
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::symmetric(16.0, 14.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        progress_bar(ui, progress.done as f32 / progress.total as f32);
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(
+                                "Only mods with something new are read, so the number can still grow.",
+                            )
+                            .size(11.0)
+                            .color(theme::TEXT_FAINT),
+                        );
+                    });
+                divider(ui);
+
+                egui::Frame::none()
+                    .inner_margin(egui::Margin::symmetric(16.0, 12.0))
+                    .show(ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), 30.0),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                if ui.button("CANCEL").clicked() {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
+            });
+
+        if cancel {
+            if let Some(handle) = self.update_rid.take() {
+                handle.handle.abort();
+            }
+        }
+    }
+
     pub(super) fn show_updates_found(&mut self, ui: &mut Ui) -> Option<UpdatesAction> {
         let Some(found) = &self.updates_found else {
             return None;
@@ -138,6 +203,23 @@ impl App {
         ui.add_space(6.0);
 
         action
+    }
+}
+
+/// A check in mid-run for automated window captures, sized from the profile.
+pub(super) fn demo_progress(app: &App) -> message::UpdateCheck {
+    let mut total = 0;
+    let profile = app.state.mod_data.active_profile.clone();
+    app.state
+        .mod_data
+        .for_each_enabled_mod(&profile, |_| total += 1);
+    message::UpdateCheck {
+        before: HashMap::new(),
+        started: std::time::Instant::now() - std::time::Duration::from_secs(5),
+        progress: Some(UpdateProgress {
+            done: total / 3,
+            total,
+        }),
     }
 }
 

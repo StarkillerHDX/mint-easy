@@ -20,7 +20,10 @@ use crate::mod_lints::{LintId, LintReport};
 use crate::state::{ModData_v0_2_0 as ModData, ModOrGroup};
 use crate::{
     error::IntegrationError,
-    providers::{FetchProgress, LatestVersion, ModInfo, ModResolution, ModSpecification, ModStore},
+    providers::{
+        FetchProgress, LatestVersion, ModInfo, ModResolution, ModSpecification, ModStore,
+        UpdateProgress,
+    },
     state::ModConfig,
 };
 
@@ -46,6 +49,7 @@ pub enum Message {
     FetchModProgress(FetchModProgress),
     InstallProgress(InstallProgress),
     UpdateCache(UpdateCache),
+    UpdateCheckProgress(UpdateCheckProgress),
     LintMods(LintMods),
     FetchModDetails(FetchModDetails),
     FetchThumbnail(FetchThumbnail),
@@ -60,6 +64,7 @@ impl Message {
             Self::FetchModProgress(msg) => msg.receive(app),
             Self::InstallProgress(msg) => msg.receive(app),
             Self::UpdateCache(msg) => msg.receive(app),
+            Self::UpdateCheckProgress(msg) => msg.receive(app),
             Self::LintMods(msg) => msg.receive(app),
             Self::FetchModDetails(msg) => msg.receive(app),
             Self::FetchThumbnail(msg) => msg.receive(app),
@@ -439,16 +444,36 @@ pub struct UpdateCache {
     result: Result<()>,
 }
 
-/// Versions known before an update check, so its result can be named afterwards.
-#[derive(Debug, Default)]
+/// State of a running update check: what the versions were before it started,
+/// and how far it has come once mods are actually being read.
+#[derive(Debug)]
 pub struct UpdateCheck {
-    before: HashMap<ModSpecification, LatestVersion>,
+    pub before: HashMap<ModSpecification, LatestVersion>,
+    pub started: std::time::Instant,
+    pub progress: Option<UpdateProgress>,
+}
+
+/// Progress of a running update check, forwarded from the provider.
+#[derive(Debug)]
+pub struct UpdateCheckProgress {
+    rid: RequestID,
+    progress: UpdateProgress,
+}
+
+impl UpdateCheckProgress {
+    fn receive(self, app: &mut App) {
+        if let Some(MessageHandle { rid, state, .. }) = &mut app.update_rid {
+            if *rid == self.rid {
+                state.progress = Some(self.progress);
+            }
+        }
+    }
 }
 
 impl UpdateCache {
     /// `full` drops the checked-until mark first, so every mod is read again
     /// instead of only those mod.io reports as changed.
-    pub fn send(app: &mut App, full: bool) {
+    pub fn send(app: &mut App, ctx: &egui::Context, full: bool) {
         let rid = app.request_counter.next();
         let tx = app.tx.clone();
         let store = app.state.store.clone();
@@ -456,8 +481,23 @@ impl UpdateCache {
         if full {
             store.forget_last_update();
         }
+        let ctx = ctx.clone();
         let handle = tokio::spawn(async move {
-            let res = store.update_cache().await;
+            let (progress_tx, mut progress_rx) = mpsc::channel::<UpdateProgress>(10);
+            let forward_tx = tx.clone();
+            tokio::spawn(async move {
+                while let Some(progress) = progress_rx.recv().await {
+                    forward_tx
+                        .send(Message::UpdateCheckProgress(UpdateCheckProgress {
+                            rid,
+                            progress,
+                        }))
+                        .await
+                        .ok();
+                    ctx.request_repaint();
+                }
+            });
+            let res = store.update_cache(Some(progress_tx)).await;
             tx.send(Message::UpdateCache(UpdateCache { rid, result: res }))
                 .await
                 .unwrap();
@@ -473,7 +513,11 @@ impl UpdateCache {
         app.update_rid = Some(MessageHandle {
             rid,
             handle,
-            state: UpdateCheck { before },
+            state: UpdateCheck {
+                before,
+                started: std::time::Instant::now(),
+                progress: None,
+            },
         });
     }
 

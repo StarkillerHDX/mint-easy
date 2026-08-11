@@ -271,11 +271,11 @@ impl ModStore {
             .await
     }
 
-    pub async fn update_cache(&self) -> Result<()> {
+    pub async fn update_cache(&self, tx: Option<Sender<UpdateProgress>>) -> Result<()> {
         let providers = self.providers.read().unwrap().clone();
         for (name, provider) in providers.iter() {
             info!("updating cache for {name} provider");
-            provider.update_cache(self.cache.clone()).await?;
+            provider.update_cache(self.cache.clone(), tx.clone()).await?;
         }
         Ok(())
     }
@@ -371,6 +371,14 @@ fn read_cache_metadata_or_default(cache_metadata_path: &PathBuf) -> Result<Versi
 
 pub trait ReadSeek: Read + Seek + Send {}
 impl<T: Seek + Read + Send> ReadSeek for T {}
+
+/// How far an update check has come. The total grows when a checked mod pulls in
+/// dependencies that also need reading.
+#[derive(Debug, Clone, Copy)]
+pub struct UpdateProgress {
+    pub done: usize,
+    pub total: usize,
+}
 
 #[derive(Debug)]
 pub enum FetchProgress {
@@ -511,7 +519,11 @@ pub trait ModProvider: Send + Sync {
         blob_cache: &BlobCache,
         tx: Option<Sender<FetchProgress>>,
     ) -> Result<PathBuf>;
-    async fn update_cache(&self, cache: ProviderCache) -> Result<()>;
+    async fn update_cache(
+        &self,
+        cache: ProviderCache,
+        tx: Option<Sender<UpdateProgress>>,
+    ) -> Result<()>;
     /// Check if provider is configured correctly
     async fn check(&self) -> Result<()>;
     fn get_mod_info(&self, spec: &ModSpecification, cache: ProviderCache) -> Option<ModInfo>;

@@ -9,7 +9,7 @@ use tracing::info;
 
 use super::{
     BlobCache, BlobRef, FetchProgress, ModInfo, ModProvider, ModProviderCache, ModResolution,
-    ModResponse, ModSpecification, ProviderCache,
+    ModResponse, ModSpecification, ProviderCache, UpdateProgress,
 };
 
 inventory::submit! {
@@ -180,7 +180,11 @@ impl ModProvider for HttpProvider {
         )
     }
 
-    async fn update_cache(&self, _cache: ProviderCache) -> Result<()> {
+    async fn update_cache(
+        &self,
+        _cache: ProviderCache,
+        _tx: Option<Sender<UpdateProgress>>,
+    ) -> Result<()> {
         Ok(())
     }
 

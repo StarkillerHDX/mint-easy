@@ -17,7 +17,7 @@ use tracing::{info, warn};
 use super::{
     ApprovalStatus, BlobCache, BlobRef, FetchProgress, LatestVersion, ModInfo, ModProvider,
     ModProviderCache, ModResolution, ModResponse, ModSpecification, ModioTags, ProviderCache,
-    RequiredStatus,
+    RequiredStatus, UpdateProgress,
 };
 
 static RE_MOD: OnceLock<regex::Regex> = OnceLock::new();
@@ -682,8 +682,13 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
         }
     }
 
-    async fn update_cache(&self, cache: ProviderCache) -> Result<()> {
+    async fn update_cache(
+        &self,
+        cache: ProviderCache,
+        tx: Option<Sender<UpdateProgress>>,
+    ) -> Result<()> {
         use futures::stream::{self, StreamExt};
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
         let now = SystemTime::now();
 
@@ -775,13 +780,27 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
         // specs that were already attempted, so a mod that fails to resolve (e.g. deleted
         // from mod.io) is skipped instead of aborting or looping forever
         let mut attempted = HashSet::new();
+        let done = AtomicUsize::new(0);
+        let total = AtomicUsize::new(0);
         while !to_resolve.is_empty() {
             let batch = to_resolve.drain().collect::<Vec<_>>();
             attempted.extend(batch.iter().cloned());
+            total.fetch_add(batch.len(), Ordering::Relaxed);
             let results = stream::iter(batch.into_iter().map(|u| {
                 let cache = cache.clone();
+                let tx = tx.clone();
+                let done = &done;
+                let total = &total;
                 async move {
                     let result = resolve_mod(self, cache, u.clone()).await;
+                    if let Some(tx) = tx {
+                        // dropped when the queue is full: progress is lossy, the read must not stall
+                        tx.try_send(UpdateProgress {
+                            done: done.fetch_add(1, Ordering::Relaxed) + 1,
+                            total: total.load(Ordering::Relaxed),
+                        })
+                        .ok();
+                    }
                     (u, result)
                 }
             }))

@@ -392,6 +392,13 @@ impl App {
         if std::env::var_os("MINT_EASY_DEMO_UPDATES").is_some() {
             app.updates_found = Some(updates::demo_found(&app));
         }
+        if std::env::var_os("MINT_EASY_DEMO_CHECKING").is_some() {
+            app.update_rid = Some(MessageHandle {
+                rid: app.request_counter.next(),
+                handle: tokio::task::spawn(std::future::pending::<()>()),
+                state: updates::demo_progress(&app),
+            });
+        }
         if let Ok(p) = std::env::var("MINT_EASY_DEMO_PROGRESS") {
             if p == "summary" || p == "skipped" {
                 let mut names = Vec::new();
@@ -563,7 +570,7 @@ impl App {
                 self.banner = None;
                 match source {
                     BannerSource::Apply => self.start_apply(ctx),
-                    BannerSource::Update => message::UpdateCache::send(self, false),
+                    BannerSource::Update => message::UpdateCache::send(self, ctx, false),
                     BannerSource::Uninstall => self.start_uninstall(),
                     BannerSource::AddMod => {
                         message::ResolveMods::send(self, ctx, self.parse_mods(), false)
@@ -619,6 +626,7 @@ impl eframe::App for App {
         self.show_help(ctx);
         self.show_import(ctx);
         self.show_apply_progress(ctx);
+        self.show_update_progress(ctx);
         self.show_provider_parameters(ctx);
         self.show_profile_windows(ctx);
         self.show_about(ctx);
@@ -694,7 +702,7 @@ impl eframe::App for App {
                             )
                             .clicked()
                         {
-                            message::UpdateCache::send(self, false);
+                            message::UpdateCache::send(self, ctx, false);
                         }
 
                         ui.add_enabled_ui(self.state.config.drg_pak_path.is_some(), |ui| {

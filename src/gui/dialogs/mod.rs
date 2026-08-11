@@ -17,10 +17,14 @@ pub(in crate::gui) use check::{overlap_marks, OverlapMark};
 pub(in crate::gui) use first_run::WindowFirstRun;
 pub(in crate::gui) use help::WindowHelp;
 pub(in crate::gui) use import::WindowImport;
-pub(in crate::gui) use progress::{demo_state, ApplyPhase, ApplyProgress, ApplySummary};
+pub(in crate::gui) use progress::{
+    demo_state, progress_bar, ApplyPhase, ApplyProgress, ApplySummary,
+};
 pub(in crate::gui) use settings::{TokenStatus, WindowSettings};
 
-use chrome::{accent_button, dialog_header, divider, form_label, section};
+pub(in crate::gui) use chrome::{dialog_header, divider};
+
+use chrome::{accent_button, form_label, section};
 
 pub(super) struct WindowProviderParameters {
     pub(super) tx: Sender<(RequestID, Result<()>)>,

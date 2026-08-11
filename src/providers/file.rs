@@ -7,7 +7,7 @@ use tokio::sync::mpsc::Sender;
 
 use super::{
     BlobCache, FetchProgress, ModInfo, ModProvider, ModResolution, ModResponse, ModSpecification,
-    ProviderCache,
+    ProviderCache, UpdateProgress,
 };
 
 inventory::submit! {
@@ -84,7 +84,11 @@ impl ModProvider for FileProvider {
         Ok(PathBuf::from(&res.url))
     }
 
-    async fn update_cache(&self, _cache: ProviderCache) -> Result<()> {
+    async fn update_cache(
+        &self,
+        _cache: ProviderCache,
+        _tx: Option<Sender<UpdateProgress>>,
+    ) -> Result<()> {
         Ok(())
     }
 

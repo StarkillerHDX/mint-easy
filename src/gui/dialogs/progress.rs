@@ -341,7 +341,7 @@ fn install_phase(ui: &mut Ui, state: &ApplyProgress) {
 }
 
 // Flat bar with the percentage inside its right end.
-fn progress_bar(ui: &mut Ui, fraction: f32) {
+pub(in crate::gui) fn progress_bar(ui: &mut Ui, fraction: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.0), egui::Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;

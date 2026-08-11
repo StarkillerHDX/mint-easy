@@ -393,7 +393,7 @@ impl App {
         if do_full_check {
             // the run is watched from the main window, not from behind this dialog
             self.settings_window = None;
-            message::UpdateCache::send(self, true);
+            message::UpdateCache::send(self, ctx, true);
         }
     }
 
