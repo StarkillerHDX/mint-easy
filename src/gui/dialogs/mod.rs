@@ -4,11 +4,13 @@
 mod chrome;
 mod first_run;
 mod lints;
+mod progress;
 mod settings;
 
 use super::*;
 
 pub(in crate::gui) use first_run::WindowFirstRun;
+pub(in crate::gui) use progress::{demo_state, ApplyPhase, ApplyProgress, ApplySummary};
 pub(in crate::gui) use settings::{TokenStatus, WindowSettings};
 
 use chrome::{accent_button, dialog_header, divider, form_label, section};

@@ -53,7 +53,7 @@ use message::MessageHandle;
 use request_counter::{RequestCounter, RequestID};
 
 use self::dialogs::*;
-use self::friendly::{Banner, BannerAction, BannerSource};
+use self::friendly::{Banner, BannerAction, BannerButton, BannerKind, BannerSource};
 use self::message::ModDetails;
 use self::toggle_switch::{toggle_switch, toggle_switch_keyed};
 
@@ -151,7 +151,8 @@ pub struct App {
     state: State,
     resolve_mod: String,
     resolve_mod_rid: Option<MessageHandle<()>>,
-    integrate_rid: Option<MessageHandle<HashMap<ModSpecification, SpecFetchProgress>>>,
+    integrate_rid: Option<MessageHandle<ApplyProgress>>,
+    apply_summary: Option<ApplySummary>,
     update_rid: Option<MessageHandle<()>>,
     has_run_init: bool,
     request_counter: RequestCounter,
@@ -262,6 +263,7 @@ impl App {
             resolve_mod: Default::default(),
             resolve_mod_rid: None,
             integrate_rid: None,
+            apply_summary: None,
             update_rid: None,
             has_run_init: false,
             window_provider_parameters: None,
@@ -303,6 +305,38 @@ impl App {
         if let Ok(b) = std::env::var("MINT_EASY_DEMO_BANNER") {
             app.banner = friendly::demo_banner(&b);
         }
+        if let Ok(p) = std::env::var("MINT_EASY_DEMO_PROGRESS") {
+            if p == "summary" {
+                let mut names = Vec::new();
+                let profile = app.state.mod_data.active_profile.clone();
+                let mut total = 0;
+                app.state.mod_data.for_each_enabled_mod(&profile, |mc| {
+                    total += 1;
+                    if names.len() < 3 {
+                        names.push(
+                            app.state
+                                .store
+                                .get_mod_info(&mc.spec)
+                                .map(|i| i.name)
+                                .unwrap_or_else(|| mc.spec.url.clone()),
+                        );
+                    }
+                });
+                app.apply_summary = Some(ApplySummary {
+                    installed: total,
+                    updated: names.len(),
+                    unchanged: total - names.len(),
+                    updated_names: names,
+                });
+            } else {
+                let state = dialogs::demo_state(&app, &p);
+                app.integrate_rid = Some(MessageHandle {
+                    rid: app.request_counter.next(),
+                    handle: tokio::task::spawn(std::future::pending::<()>()),
+                    state,
+                });
+            }
+        }
 
         Ok(app)
     }
@@ -339,10 +373,23 @@ impl App {
         self.state.config.save().unwrap();
     }
 
+    fn launch_game(&self) {
+        let Some(args) = self.args.clone() else {
+            return;
+        };
+        tokio::task::spawn_blocking(move || {
+            let mut iter = args.iter();
+            if let Some(exe) = iter.next() {
+                std::process::Command::new(exe).args(iter).spawn().ok();
+            }
+        });
+    }
+
     fn start_apply(&mut self, ctx: &egui::Context) {
         let Some(pak_path) = self.state.config.drg_pak_path.clone() else {
             return;
         };
+        self.apply_summary = None;
         let mut mod_configs = Vec::new();
         let active_profile = self.state.mod_data.active_profile.clone();
         self.state
@@ -410,7 +457,11 @@ impl App {
 
     fn handle_banner_action(&mut self, ctx: &egui::Context, action: BannerAction) {
         match action {
-            BannerAction::Dismiss => self.banner = None,
+            BannerAction::Dismiss => {
+                self.banner = None;
+                self.apply_summary = None;
+            }
+            BannerAction::LaunchGame => self.launch_game(),
             BannerAction::RenewToken => {
                 self.banner = None;
                 self.open_modio_token_dialog();
@@ -471,6 +522,7 @@ impl eframe::App for App {
         // begin draw
 
         self.show_first_run(ctx);
+        self.show_apply_progress(ctx);
         self.show_provider_parameters(ctx);
         self.show_profile_windows(ctx);
         self.show_about(ctx);
@@ -516,14 +568,7 @@ impl eframe::App for App {
                                 })
                                 .clicked()
                             {
-                                let args = args.clone();
-                                tokio::task::spawn_blocking(move || {
-                                    let mut iter = args.iter();
-                                    std::process::Command::new(iter.next().unwrap())
-                                        .args(iter)
-                                        .spawn()
-                                        .unwrap();
-                                });
+                                self.launch_game();
                             }
                         }
 
@@ -567,12 +612,6 @@ impl eframe::App for App {
 
                     },
                 );
-                if self.integrate_rid.is_some() {
-                    if ui.button("Cancel").clicked() {
-                        self.integrate_rid.take().unwrap().handle.abort();
-                    }
-                    ui.spinner();
-                }
                 if self.update_rid.is_some() {
                     if ui.button("Cancel").clicked() {
                         self.update_rid.take().unwrap().handle.abort();
@@ -642,6 +681,8 @@ impl eframe::App for App {
             let mut banner_action = None;
             if let Some(banner) = &self.banner {
                 banner_action = friendly::banner_ui(ui, banner);
+            } else if let Some(summary) = &self.apply_summary {
+                banner_action = friendly::banner_ui(ui, &summary.banner(self.args.is_some()));
             }
             if let Some(action) = banner_action {
                 self.handle_banner_action(ctx, action);

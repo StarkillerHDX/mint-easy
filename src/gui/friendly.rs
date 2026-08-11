@@ -20,6 +20,7 @@ pub(super) enum BannerSource {
 pub(super) enum BannerKind {
     Attention,
     Failure,
+    Success,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub(super) enum BannerAction {
     RenewToken,
     Retry(BannerSource),
     RemoveMod(String),
+    LaunchGame,
     Dismiss,
 }
 
@@ -43,7 +45,9 @@ pub(super) struct Banner {
     pub headline: String,
     pub sub: String,
     pub buttons: Vec<BannerButton>,
+    /// Contents of the fold; empty hides it entirely.
     pub technical: String,
+    pub fold_label: &'static str,
 }
 
 // ==================== ERROR MAPPING ====================
@@ -66,6 +70,7 @@ pub(super) fn friendly_error(
                 primary: true,
             }],
             technical,
+            fold_label: "Technical details",
         };
     }
 
@@ -84,6 +89,7 @@ pub(super) fn friendly_error(
                 primary: false,
             }],
             technical,
+            fold_label: "Technical details",
         };
     }
 
@@ -98,6 +104,7 @@ pub(super) fn friendly_error(
                 primary: false,
             }],
             technical,
+            fold_label: "Technical details",
         };
     }
 
@@ -113,6 +120,7 @@ pub(super) fn friendly_error(
                     primary: false,
                 }],
                 technical,
+                fold_label: "Technical details",
             },
             (_, Some((name, url))) => Banner {
                 kind: BannerKind::Failure,
@@ -131,6 +139,7 @@ pub(super) fn friendly_error(
                     },
                 ],
                 technical,
+                fold_label: "Technical details",
             },
             (_, None) => Banner {
                 kind: BannerKind::Failure,
@@ -142,6 +151,7 @@ pub(super) fn friendly_error(
                     primary: false,
                 }],
                 technical,
+                fold_label: "Technical details",
             },
         };
     }
@@ -154,6 +164,7 @@ pub(super) fn friendly_error(
         BannerSource::Uninstall => "Mods may still be installed.",
     };
     Banner {
+        fold_label: "Technical details",
         kind: BannerKind::Failure,
         headline: "Something went wrong.".into(),
         sub: sub.into(),
@@ -250,6 +261,7 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
     let accent = match banner.kind {
         BannerKind::Attention => theme::ACCENT,
         BannerKind::Failure => theme::ERR,
+        BannerKind::Success => theme::OK,
     };
 
     let response = egui::Frame::none()
@@ -302,25 +314,27 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
         accent,
     );
 
-    egui::CollapsingHeader::new(
-        RichText::new("Technical details")
-            .size(11.0)
-            .color(theme::TEXT_FAINT),
-    )
-    .id_source("banner-technical")
-    .show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(&banner.technical)
-                    .size(11.0)
-                    .monospace()
-                    .color(theme::TEXT_DIM),
-            );
-            if ui.small_button("Copy").clicked() {
-                ui.output_mut(|o| o.copied_text = banner.technical.clone());
-            }
+    if !banner.technical.is_empty() {
+        let monospace = banner.kind != BannerKind::Success;
+        egui::CollapsingHeader::new(
+            RichText::new(banner.fold_label)
+                .size(11.0)
+                .color(theme::TEXT_FAINT),
+        )
+        .id_source("banner-fold")
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let mut text = RichText::new(&banner.technical).size(11.0).color(theme::TEXT_DIM);
+                if monospace {
+                    text = text.monospace();
+                }
+                ui.label(text);
+                if ui.small_button("Copy").clicked() {
+                    ui.output_mut(|o| o.copied_text = banner.technical.clone());
+                }
+            });
         });
-    });
+    }
     ui.add_space(6.0);
 
     clicked

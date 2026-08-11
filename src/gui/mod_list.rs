@@ -228,26 +228,6 @@ impl App {
 
                 let info = self.state.store.get_mod_info(&mc.spec);
 
-                if mc.enabled {
-                    if let Some(req) = &self.integrate_rid {
-                        match req.state.get(&mc.spec) {
-                            Some(SpecFetchProgress::Progress { progress, size }) => {
-                                ui.add(
-                                    egui::ProgressBar::new(*progress as f32 / *size as f32)
-                                        .show_percentage()
-                                        .desired_width(100.0),
-                                );
-                            }
-                            Some(SpecFetchProgress::Complete) => {
-                                ui.add(egui::ProgressBar::new(1.0).desired_width(100.0));
-                            }
-                            None => {
-                                ui.spinner();
-                            }
-                        }
-                    }
-                }
-
                 if let Some(info) = &info {
                     let mut drew_thumb = false;
                     if let Some(modio_id) = info.modio_id {

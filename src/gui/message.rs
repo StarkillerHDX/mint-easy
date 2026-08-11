@@ -25,6 +25,7 @@ use crate::{
 };
 
 use super::{
+    dialogs::{ApplyPhase, ApplyProgress, ApplySummary},
     friendly::{friendly_error, BannerSource},
     request_counter::{RequestCounter, RequestID},
     App, SpecFetchProgress, WindowProviderParameters,
@@ -42,6 +43,7 @@ pub enum Message {
     ResolveMods(ResolveMods),
     Integrate(Integrate),
     FetchModProgress(FetchModProgress),
+    InstallProgress(InstallProgress),
     UpdateCache(UpdateCache),
     LintMods(LintMods),
     FetchModDetails(FetchModDetails),
@@ -54,10 +56,31 @@ impl Message {
             Self::ResolveMods(msg) => msg.receive(app),
             Self::Integrate(msg) => msg.receive(app),
             Self::FetchModProgress(msg) => msg.receive(app),
+            Self::InstallProgress(msg) => msg.receive(app),
             Self::UpdateCache(msg) => msg.receive(app),
             Self::LintMods(msg) => msg.receive(app),
             Self::FetchModDetails(msg) => msg.receive(app),
             Self::FetchThumbnail(msg) => msg.receive(app),
+        }
+    }
+}
+
+/// Merge phase of an apply run: how many of the mods are written into the pak.
+#[derive(Debug)]
+pub struct InstallProgress {
+    rid: RequestID,
+    merged: usize,
+    total: usize,
+}
+
+impl InstallProgress {
+    fn receive(self, app: &mut App) {
+        if let Some(MessageHandle { rid, state, .. }) = &mut app.integrate_rid {
+            if *rid == self.rid {
+                state.phase = ApplyPhase::Install;
+                state.merged = self.merged;
+                state.total = self.total;
+            }
         }
     }
 }
@@ -191,7 +214,7 @@ impl Integrate {
         fsd_pak: PathBuf,
         tx: Sender<Message>,
         ctx: egui::Context,
-    ) -> MessageHandle<HashMap<ModSpecification, SpecFetchProgress>> {
+    ) -> MessageHandle<ApplyProgress> {
         let rid = rc.next();
         MessageHandle {
             rid,
@@ -210,7 +233,28 @@ impl Integrate {
             match self.result {
                 Ok(()) => {
                     info!("integration complete");
-                    app.last_action = Some(LastAction::success("DLL hook and mod bundle installed".to_string()));
+                    if let Some(handle) = &app.integrate_rid {
+                        let state = &handle.state;
+                        let updated_names = state
+                            .download_order
+                            .iter()
+                            .map(|spec| {
+                                app.state
+                                    .store
+                                    .get_mod_info(spec)
+                                    .map(|i| i.name)
+                                    .unwrap_or_else(|| spec.url.clone())
+                            })
+                            .collect::<Vec<_>>();
+                        let installed = state.total;
+                        let updated = updated_names.len();
+                        app.apply_summary = Some(ApplySummary {
+                            installed,
+                            updated,
+                            unchanged: installed.saturating_sub(updated),
+                            updated_names,
+                        });
+                    }
                 }
                 Err(IntegrationErr { mod_ctxt, kind }) => {
                     let mod_ref = mod_ctxt
@@ -274,7 +318,7 @@ impl FetchModProgress {
     fn receive(self, app: &mut App) {
         if let Some(MessageHandle { rid, state, .. }) = &mut app.integrate_rid {
             if *rid == self.rid {
-                state.insert(self.spec, self.progress);
+                state.note_fetch(self.spec, self.progress);
             }
         }
     }
@@ -366,6 +410,9 @@ async fn integrate_async(
 
     let (tx, mut rx) = mpsc::channel::<FetchProgress>(10);
 
+    let install_tx = message_tx.clone();
+    let install_ctx = ctx.clone();
+
     tokio::spawn(async move {
         while let Some(progress) = rx.recv().await {
             if let Some(spec) = res_map.get(progress.resolution()) {
@@ -390,8 +437,33 @@ async fn integrate_async(
             kind: IntegrationErrKind::Generic(e),
         })?;
 
-    tokio::task::spawn_blocking(|| {
-        crate::integrate::integrate(fsd_pak, to_integrate.into_iter().zip(paths).collect())
+    let total = to_integrate.len();
+    install_tx
+        .send(Message::InstallProgress(InstallProgress {
+            rid,
+            merged: 0,
+            total,
+        }))
+        .await
+        .ok();
+    install_ctx.request_repaint();
+
+    tokio::task::spawn_blocking(move || {
+        crate::integrate::integrate_with_progress(
+            fsd_pak,
+            to_integrate.into_iter().zip(paths).collect(),
+            |merged| {
+                // dropped when the queue is full: progress is lossy, the merge must not stall
+                install_tx
+                    .try_send(Message::InstallProgress(InstallProgress {
+                        rid,
+                        merged,
+                        total,
+                    }))
+                    .ok();
+                install_ctx.request_repaint();
+            },
+        )
     })
     .await
     .map_err(|e| IntegrationErr {

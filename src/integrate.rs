@@ -163,6 +163,15 @@ pub fn integrate<P: AsRef<Path>>(
     path_pak: P,
     mods: Vec<(ModInfo, PathBuf)>,
 ) -> Result<(), IntegrationErr> {
+    integrate_with_progress(path_pak, mods, |_| {})
+}
+
+/// `on_merge` is called with the number of mods written so far, for progress display.
+pub fn integrate_with_progress<P: AsRef<Path>, F: Fn(usize)>(
+    path_pak: P,
+    mods: Vec<(ModInfo, PathBuf)>,
+    on_merge: F,
+) -> Result<(), IntegrationErr> {
     let installation = DRGInstallation::from_pak_path(&path_pak).map_err(|e| IntegrationErr {
         mod_ctxt: None,
         kind: IntegrationErrKind::Generic(e),
@@ -357,7 +366,7 @@ pub fn integrate<P: AsRef<Path>>(
 
     let mut added_paths = HashSet::new();
 
-    for (mod_info, path) in &mods {
+    for (i, (mod_info, path)) in mods.iter().enumerate() {
         let raw_mod_file = fs::File::open(path).map_err(|e| IntegrationErr {
             mod_ctxt: Some(mod_info.clone()),
             kind: IntegrationErrKind::Generic(e.into()),
@@ -431,6 +440,8 @@ pub fn integrate<P: AsRef<Path>>(
                 added_paths.insert(lowercase);
             }
         }
+
+        on_merge(i + 1);
     }
 
     {
