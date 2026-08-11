@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(test)]
@@ -61,6 +61,9 @@ fn format_spec(name_id: &str, mod_id: u32, file_id: Option<u32>) -> ModSpecifica
 
 pub struct ModioProvider<M: DrgModio> {
     modio: M,
+    /// Mod records already read in bulk, keyed by mod ID. Each is taken out when it is used,
+    /// and a refresh drops whatever an earlier one left behind before it reads anything.
+    bulk_records: Mutex<HashMap<u32, modio::mods::Mod>>,
 }
 
 impl<M: DrgModio + 'static> ModioProvider<M> {
@@ -68,7 +71,36 @@ impl<M: DrgModio + 'static> ModioProvider<M> {
         Ok(Arc::new(Self::new(M::with_parameters(parameters)?)))
     }
     fn new(modio: M) -> Self {
-        Self { modio }
+        Self {
+            modio,
+            bulk_records: Default::default(),
+        }
+    }
+}
+
+impl<M: DrgModio> ModioProvider<M> {
+    /// Reads up to 100 mod records per request and keeps them for `fetch_mod_and_files`.
+    /// A failure here only costs the saving, because every record is fetched singly otherwise.
+    async fn prefetch_records(&self, mod_ids: Vec<u32>) {
+        for chunk in mod_ids.chunks(100) {
+            match self.modio.fetch_mods_by_ids(chunk.to_vec()).await {
+                Ok(mods) => {
+                    let mut records = self.bulk_records.lock().unwrap();
+                    records.extend(mods.into_iter().map(|m| (m.id, m)));
+                }
+                Err(e) => warn!("reading {} mod records at once failed: {e:#}", chunk.len()),
+            }
+        }
+    }
+
+    /// The mod record and its file list. Both come from `fetch_mod` normally, which is two
+    /// requests; with a prefetched record only the file list is still outstanding.
+    async fn fetch_mod_and_files(&self, mod_id: u32) -> Result<ModioMod> {
+        let record = self.bulk_records.lock().unwrap().remove(&mod_id);
+        match record {
+            Some(mod_) => Ok(ModioMod::new(mod_, self.modio.fetch_modfiles(mod_id).await?)),
+            None => self.modio.fetch_mod(mod_id).await,
+        }
     }
 }
 
@@ -283,7 +315,7 @@ pub trait DrgModio: Sync + Send {
         Self: Sized;
     async fn check(&self) -> Result<()>;
     async fn fetch_mod(&self, id: u32) -> Result<ModioMod>;
-    async fn fetch_files(&self, mod_id: u32) -> Result<ModioMod>;
+    async fn fetch_modfiles(&self, mod_id: u32) -> Result<Vec<modio::files::File>>;
     async fn fetch_file(&self, mod_id: u32, modfile_id: u32) -> Result<modio::files::File>;
     async fn fetch_dependencies(&self, mod_id: u32) -> Result<Vec<u32>>;
     async fn fetch_mods_by_name(&self, name_id: &str) -> Result<Vec<ModioModResponse>>;
@@ -328,16 +360,10 @@ impl DrgModio for modio::Modio {
         Ok(())
     }
     async fn fetch_mod(&self, id: u32) -> Result<ModioMod> {
-        use modio::filter::{Eq, NotEq};
+        use modio::filter::Eq;
         use modio::mods::filters::Id;
 
-        let files = self
-            .game(MODIO_DRG_ID)
-            .mod_(id)
-            .files()
-            .search(Id::ne(0))
-            .collect()
-            .await?;
+        let files = self.fetch_modfiles(id).await?;
         let mod_ = self
             .game(MODIO_DRG_ID)
             .mods()
@@ -348,26 +374,17 @@ impl DrgModio for modio::Modio {
 
         Ok(ModioMod::new(mod_, files))
     }
-    async fn fetch_files(&self, mod_id: u32) -> Result<ModioMod> {
-        use modio::filter::{Eq, NotEq};
+    async fn fetch_modfiles(&self, mod_id: u32) -> Result<Vec<modio::files::File>> {
+        use modio::filter::NotEq;
         use modio::mods::filters::Id;
 
-        let files = self
+        Ok(self
             .game(MODIO_DRG_ID)
             .mod_(mod_id)
             .files()
             .search(Id::ne(0))
             .collect()
-            .await?;
-        let mod_ = self
-            .game(MODIO_DRG_ID)
-            .mods()
-            .search(Id::eq(mod_id))
-            .first()
-            .await?
-            .with_context(|| format!("mod {mod_id} not found"))?;
-
-        Ok(ModioMod::new(mod_, files))
+            .await?)
     }
     async fn fetch_file(&self, mod_id: u32, modfile_id: u32) -> Result<modio::files::File> {
         use modio::filter::Eq;
@@ -506,7 +523,7 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                 if let Some(mod_) = read_cache(&cache, update, |c| c.mods.get(&mod_id).cloned()) {
                     mod_
                 } else {
-                    let mod_ = self.modio.fetch_mod(mod_id).await?;
+                    let mod_ = self.fetch_mod_and_files(mod_id).await?;
 
                     write_cache(&cache, |c| {
                         c.mods.insert(mod_id, mod_.clone());
@@ -547,15 +564,19 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                     .collect::<Vec<_>>();
                 if !filter_ids.is_empty() {
                     let mods = self.modio.fetch_mods_by_ids(filter_ids).await?;
+                    let ids = mods.iter().map(|m| m.id).collect::<Vec<_>>();
 
                     for m in &mods {
                         name_map.insert(m.id, m.name_id.to_string());
                     }
+                    // keep the records just read, so only each file list is still missing
+                    self.bulk_records
+                        .lock()
+                        .unwrap()
+                        .extend(mods.into_iter().map(|m| (m.id, m)));
 
-                    for m in mods {
-                        let id = m.id;
-                        // TODO avoid fetching mod a second time
-                        let m = self.modio.fetch_files(id).await?;
+                    for id in ids {
+                        let m = self.fetch_mod_and_files(id).await?;
                         write_cache(&cache, |c| {
                             c.mod_id_map.insert(m.name_id.to_owned(), id);
                             c.mods.insert(id, m);
@@ -601,7 +622,7 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             let mod_ = match read_cache(&cache, update, |c| c.mods.get(&mod_id).cloned()) {
                 Some(mod_) => mod_,
                 None => {
-                    let mod_ = self.modio.fetch_mod(mod_id).await?;
+                    let mod_ = self.fetch_mod_and_files(mod_id).await?;
                     write_cache(&cache, |c| {
                         c.mods.insert(mod_id, mod_.clone());
                         c.mod_id_map.insert(mod_.name_id.to_owned(), mod_id);
@@ -632,7 +653,7 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                 let modfile_id = match cached {
                     Some(modfile_id) => modfile_id,
                     None => {
-                        let mod_ = self.modio.fetch_mod(id).await?;
+                        let mod_ = self.fetch_mod_and_files(id).await?;
                         let modfile_id = mod_.latest_modfile;
                         write_cache(&cache, |c| {
                             c.mods.insert(id, mod_.clone());
@@ -655,7 +676,7 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                     bail!("multiple mods returned for mod name_id {}", name_id)
                 } else if let Some(mod_) = mods.pop() {
                     let mod_id = mod_.id;
-                    let mod_ = self.modio.fetch_mod(mod_id).await?;
+                    let mod_ = self.fetch_mod_and_files(mod_id).await?;
                     let modfile_id = mod_.latest_modfile;
                     write_cache(&cache, |c| {
                         c.mods.insert(mod_id, mod_.clone());
@@ -774,6 +795,9 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
     ) -> Result<()> {
         use futures::stream::{self, StreamExt};
         use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // whatever a cancelled refresh left behind must not be served as fresh
+        self.bulk_records.lock().unwrap().clear();
 
         let now = SystemTime::now();
 
@@ -906,6 +930,9 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             let batch = to_resolve.drain().collect::<Vec<_>>();
             attempted.extend(batch.iter().cloned());
             total.fetch_add(batch.len(), Ordering::Relaxed);
+            // one request per 100 mods instead of one per mod for the record half
+            self.prefetch_records(batch.iter().filter_map(spec_mod_id).collect())
+                .await;
             let results = stream::iter(batch.into_iter().map(|u| {
                 let cache = cache.clone();
                 let tx = tx.clone();
