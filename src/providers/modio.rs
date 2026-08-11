@@ -44,6 +44,13 @@ inventory::submit! {
     }
 }
 
+fn spec_mod_id(spec: &ModSpecification) -> Option<u32> {
+    re_mod()
+        .captures(&spec.url)
+        .and_then(|c| c.name("mod_id"))
+        .and_then(|m| m.as_str().parse::<u32>().ok())
+}
+
 fn format_spec(name_id: &str, mod_id: u32, file_id: Option<u32>) -> ModSpecification {
     ModSpecification::new(if let Some(file_id) = file_id {
         format!("https://mod.io/g/drg/m/{}#{}/{}", name_id, mod_id, file_id)
@@ -72,6 +79,10 @@ pub struct ModioCache {
     dependencies: HashMap<u32, Vec<u32>>,
     mods: HashMap<u32, ModioMod>,
     last_update_time: Option<SystemTime>,
+    /// Mods whose last refresh failed. mod.io reports an event once, so without this
+    /// a mod that failed would keep its stale entry until the next full re-check.
+    #[serde(default)]
+    failed_updates: HashSet<u32>,
 }
 
 impl Default for ModioCache {
@@ -82,6 +93,7 @@ impl Default for ModioCache {
             dependencies: Default::default(),
             mods: Default::default(),
             last_update_time: Some(SystemTime::now()),
+            failed_updates: Default::default(),
         }
     }
 }
@@ -765,13 +777,14 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
 
         let now = SystemTime::now();
 
-        let (last_update, name_map, missing_meta) = {
+        let (last_update, last_failed, name_map, missing_meta) = {
             let cache = cache.read().unwrap();
             let Some(prov) = cache.get::<ModioCache>(MODIO_PROVIDER_ID) else {
                 return Ok(()); // no existing mods, nothing to update
             };
             (
                 prov.last_update_time,
+                prov.failed_updates.clone(),
                 prov.mods
                     .iter()
                     .map(|(id, mod_)| (*id, mod_.name_id.clone()))
@@ -826,6 +839,7 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
 
         let mut to_resolve = mod_ids
             .iter()
+            .chain(last_failed.iter())
             .filter_map(|id| name_map.get(id).map(|name| format_spec(name, *id, None)))
             .collect::<HashSet<_>>();
 
@@ -840,19 +854,52 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             original_spec: ModSpecification,
         ) -> Result<(ModSpecification, ModInfo)> {
             let mut spec = original_spec.clone();
+            // only the first step reads mod.io; the redirect it hands back points at the
+            // entry that step just wrote, so reading it again would fetch the same data
+            let mut from_modio = true;
             loop {
-                match prov.resolve_mod(&spec, true, cache.clone()).await? {
+                match prov.resolve_mod(&spec, from_modio, cache.clone()).await? {
                     ModResponse::Resolve(m) => {
                         return Ok((original_spec, m));
                     }
-                    ModResponse::Redirect(redirected_spec) => spec = redirected_spec,
+                    ModResponse::Redirect(redirected_spec) => {
+                        if from_modio {
+                            refresh_dependencies(prov, &cache, &redirected_spec).await?;
+                        }
+                        spec = redirected_spec;
+                        from_modio = false;
+                    }
                 };
             }
+        }
+
+        /// Dependencies are the one part the cached step would not renew by itself.
+        async fn refresh_dependencies<M: DrgModio>(
+            prov: &ModioProvider<M>,
+            cache: &ProviderCache,
+            spec: &ModSpecification,
+        ) -> Result<()> {
+            let Some(mod_id) = re_mod()
+                .captures(&spec.url)
+                .and_then(|c| c.name("mod_id"))
+                .and_then(|m| m.as_str().parse::<u32>().ok())
+            else {
+                return Ok(());
+            };
+            let deps = prov.modio.fetch_dependencies(mod_id).await?;
+            cache
+                .write()
+                .unwrap()
+                .get_mut::<ModioCache>(MODIO_PROVIDER_ID)
+                .dependencies
+                .insert(mod_id, deps);
+            Ok(())
         }
 
         // specs that were already attempted, so a mod that fails to resolve (e.g. deleted
         // from mod.io) is skipped instead of aborting or looping forever
         let mut attempted = HashSet::new();
+        let mut failed = HashSet::new();
         let done = AtomicUsize::new(0);
         let total = AtomicUsize::new(0);
         while !to_resolve.is_empty() {
@@ -887,7 +934,12 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
                         precise_mod_specs.insert(m.spec.clone());
                         mods_map.insert(u_orig, m);
                     }
-                    Err(e) => warn!("skipping mod that failed to update ({}): {e:#}", u.url),
+                    Err(e) => {
+                        warn!("skipping mod that failed to update ({}): {e:#}", u.url);
+                        if let Some(id) = spec_mod_id(&u) {
+                            failed.insert(id);
+                        }
+                    }
                 }
             }
             for m in mods_map.values() {
@@ -899,9 +951,13 @@ impl<M: DrgModio + Send + Sync> ModProvider for ModioProvider<M> {
             }
         }
 
+        if !failed.is_empty() {
+            info!("{} mods will be read again on the next check", failed.len());
+        }
         let mut lock = cache.write().unwrap();
         let c = lock.get_mut::<ModioCache>(MODIO_PROVIDER_ID);
         c.last_update_time = Some(now);
+        c.failed_updates = failed;
 
         Ok(())
     }
