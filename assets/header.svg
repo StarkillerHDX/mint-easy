@@ -1,0 +1,11 @@
+<!-- Wordmark for the About window. Grey chosen to stay legible on the dark and the light scheme. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 348 100" width="348" height="100">
+  <g transform="translate(8,10) scale(0.3125)">
+    <rect width="256" height="256" fill="#161412"/>
+    <rect x="8" y="8" width="240" height="240" fill="none" stroke="#2e2a25" stroke-width="16"/>
+    <path d="M 48 192 L 48 48 L 96 48 L 128 128 L 160 48 L 208 48 L 208 192 L 176 192 L 176 96 L 144 176 L 112 176 L 80 96 L 80 192 Z" fill="#f7a01f"/>
+    <rect x="48" y="208" width="160" height="16" fill="#f7a01f"/>
+  </g>
+  <text x="108" y="66" font-family="Bahnschrift, 'Segoe UI', sans-serif" font-size="48"
+        font-weight="300" letter-spacing="0.5" fill="#8a847b">mint-easy</text>
+</svg>

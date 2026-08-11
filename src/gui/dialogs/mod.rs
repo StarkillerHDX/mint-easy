@@ -261,30 +261,19 @@ impl App {
                     });
                     ui.add_space(10.);
 
-                    ui.label("Third-party mod integration tool for Deep Rock Galactic.");
+                    ui.label("Mod manager for Deep Rock Galactic.");
                     ui.label(format!(
                         "mint-easy {}, based on mint-notag v0.3.4.",
                         env!("CARGO_PKG_VERSION")
                     ));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label("For more information about the base project, see the ");
-                        ui.hyperlink_to("README", "https://github.com/Strappazzon/drg-mint-notag/blob/master/.github/README.md");
-                        ui.label(".");
-                    });
                     ui.add_space(10.);
 
-                    ui.hyperlink_to("Changelog", "https://github.com/Strappazzon/drg-mint-notag/blob/-/CHANGELOG.md");
-                    ui.hyperlink_to("License", "https://github.com/Strappazzon/drg-mint-notag/blob/-/LICENSE.txt");
-                    ui.hyperlink_to("GitHub", "https://github.com/Strappazzon/drg-mint-notag");
-                    ui.add_space(10.);
-
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label("App icon \"Rock\" from ");
-                        ui.hyperlink_to("Icons8", "https://icons8.com/icon/6zZTdWRZoWil/rock");
-                        ui.label(".");
-                    });
+                    ui.label("Built on two earlier projects, both under the MIT license.");
+                    ui.hyperlink_to(
+                        "mint-notag by Strappazzon",
+                        "https://github.com/Strappazzon/drg-mint-notag",
+                    );
+                    ui.hyperlink_to("mint by trumank", "https://github.com/trumank/mint");
                     ui.add_space(10.);
 
                     ui.with_layout(egui::Layout::right_to_left(Align::TOP), |ui| {

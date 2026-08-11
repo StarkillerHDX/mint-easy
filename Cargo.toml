@@ -21,6 +21,7 @@ serde = { version = "1.0.195", features = ["derive"] }
 
 [package]
 name = "mint-easy"
+description = "Mod manager for Deep Rock Galactic"
 repository.workspace = true
 authors.workspace = true
 license.workspace = true
