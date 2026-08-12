@@ -17,6 +17,7 @@ impl App {
         let mut remove = false;
         let mut open_url: Option<String> = None;
         let mut copy: Option<String> = None;
+        let mut save_file: Option<PathBuf> = None;
         let mut note_changed = false;
 
         let details = self.mod_details.get(&modio_id);
@@ -263,14 +264,19 @@ impl App {
                                 if ui.button("OPEN IN BROWSER").clicked() {
                                     open_url = Some(m.profile_url.to_string());
                                 }
-                                if let Some(file) = &m.modfile {
-                                    if ui
-                                        .button("DOWNLOAD .PAK")
-                                        .on_hover_text("Download the mod file in your browser")
-                                        .clicked()
-                                    {
-                                        open_url = Some(file.download.binary_url.to_string());
-                                    }
+                                // from the copy the app already holds, so no browser is involved
+                                let cached = self.state.store.cached_file(&info.spec);
+                                let mut button =
+                                    ui.add_enabled(cached.is_some(), egui::Button::new("SAVE MOD FILE"));
+                                button = if cached.is_some() {
+                                    button.on_hover_text("Write this mod's .pak somewhere you choose")
+                                } else {
+                                    button.on_disabled_hover_text(
+                                        "This mod has not been downloaded yet. Apply your changes once, then it is here.",
+                                    )
+                                };
+                                if button.clicked() {
+                                    save_file = cached;
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ui
@@ -304,6 +310,15 @@ impl App {
         }
         if let Some(url) = open_url {
             opener::open(url).ok();
+        }
+        // the folder picker blocks, so it runs once the dialog is drawn
+        if let Some(source) = save_file {
+            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                let stem = crate::extract::file_stem(&info.name);
+                self.extract_rid = Some(message::ExtractMod::send(
+                    self, ctx, source, dir, stem, false,
+                ));
+            }
         }
         if let Some(file) = pin_to {
             self.set_pinned_version(&info, file);
