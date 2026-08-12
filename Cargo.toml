@@ -6,8 +6,8 @@ members = [
 ]
 
 [workspace.package]
-repository = "https://github.com/Strappazzon/drg-mint-notag"
-authors = ["trumank", "jieyouxu", "Strappazzon"]
+repository = "https://github.com/StarkillerHDX/mint-easy"
+authors = ["trumank", "jieyouxu", "Strappazzon", "StarkillerHDX"]
 license = "MIT"
 version = "0.3.4"
 edition = "2021"

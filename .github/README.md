@@ -38,7 +38,7 @@ A few features (non-exhaustive):
 
 ## Install
 
-Download the zip from the Releases page and unpack it into a folder of its own, somewhere you can write to, then run `mint-easy.exe`. The app writes next to the exe, and a few mods need an extra library that it downloads into that folder by itself, which is why it wants a folder to itself rather than Program Files.
+Download the zip from the [Releases page](https://github.com/StarkillerHDX/mint-easy/releases/latest) and unpack it into a folder of its own, somewhere you can write to, then run `mint-easy.exe`. The app writes next to the exe, and a few mods need an extra library that it downloads into that folder by itself, which is why it wants a folder to itself rather than Program Files.
 
 There is no installer and nothing is written to the registry.
 
