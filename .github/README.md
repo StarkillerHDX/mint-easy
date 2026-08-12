@@ -1,90 +1,73 @@
 <!-- markdownlint-disable MD033 MD041 -->
 
 <div align="center">
-  <img width="96" src="../assets/header-logo.png" alt="Logo">
+  <img width="96" src="../assets/header-logo.png" alt="mint-easy logo">
 </div>
 
 <div align="center">
-  <strong>mint-notag</strong>
+  <strong>mint-easy</strong>
 </div>
 
 <p align="center">
-  <em>Third-party mod integration tool for Deep Rock Galactic.</em>
+  <em>Mod manager for Deep Rock Galactic.</em>
 </p>
 
 ## About
 
-This a fork of mint with some modifications.
+mint-easy installs Deep Rock Galactic mods. It keeps everything the existing loaders do and puts a plainer (DRG-like) interface in front of it.
 
-Changes or merges since [upstream/master @ 940e7aa](https://github.com/trumank/mint/tree/940e7aaf960dc4280fc0442a6c7f87afec440c0c):
+It builds on two projects. [mint](https://github.com/trumank/mint) by trumank, and [mint-notag](https://github.com/Strappazzon/drg-mint-notag). Most of what is new here is the interface, though there are fixes and changes underneath as well.
 
-- Omitted the `[MODDED]` prefix from the public server name
-- Load priority
-  - In case of asset conflict, mods with higher priority take precedence
-- Changed app title to `mint-notag` from `mint`
-- Confirmation dialog when deleting a mod or profile
-- Sorting options for mods
-- Search bar always visible
-- Time since last action
-- Detailed mod info view
-  - Click the info button beside the mod name to see the its description, changelog and download the latest pak
-- Note taking feature
-  - Click the note button beside the mod name to add a comment
-  - An excerpt of the note will be shown next to the mod name
-- App [icon](../assets/icon.ico) in the title bar, taskbar and Windows executable
-- Bigger window size
-- Centered main window at launch
-- Shorter [Approval labels](https://mod.io/g/drg/r/mod-guidelines-and-status-categories#heading-3)
-- <kbd>CTRL</kbd> + <kbd>Q</kbd> keyboard shortcut to quit the program
-- Support for mod.io new URL format
-- Support for mod.io new Personal Access Tokens
-- pak bundle compression
-- Removed self-update functionality
-- Renamed config and cache directories from `drg-mod-integration` to `mint`
-  - Will default to legacy directories if they exist
+A few features (non-exhaustive):
 
-Known issues:
-
-- Oodle compression is not available on Linux (upstream)
-
-For more information on mint usage see the [official User Guide](https://jieyouxu.github.io/drg-modding-docs/mint/getting-started.html).
+- Thumbnails, author lines, tag filters and search in the mod list.
+- A dark and a light color scheme.
+- Compact or large rows, for reading the list comfortably on any screen.
+- "Check mods" replaces the lint toggle list. It runs all ten checks at once and groups the results by mod.
+- mod.io subscriptions can be imported in one step, replacing the copy-the-URLs workaround.
+- Applying shows download and install progress, and skips mods it cannot fetch instead of stopping the whole run.
+- Version pinning and per-mod notes sit in each row's info view.
+- Mods added from disk are copied into the app's own folder, so the file they came from can be moved or deleted afterwards.
+- A mod's own files can be written back out from the row menu, either as the `.pak` or unpacked into a folder.
+- Settings can remove local copies that no profile uses any more.
+- API requests are paced to stay inside mod.io's documented budget of 120 per minute.
 
 ## Preview
 
-![mint-notag GUI](../assets/screenshot.jpg)
+![The mint-easy mod list](../assets/screenshot.png)
 
-## Download
+## Install
 
-The latest release is available on the [Releases page](https://github.com/Strappazzon/drg-mint-notag/releases/latest).
+Download the zip from the Releases page and unpack it into a folder of its own, somewhere you can write to, then run `mint-easy.exe`. The app writes next to the exe, and a few mods need an extra library that it downloads into that folder by itself, which is why it wants a folder to itself rather than Program Files.
 
-### Compatibility
+There is no installer and nothing is written to the registry.
 
-This fork is tested on Windows 11 and the Steam version of the game, but it *should* work on the Microsoft Store version of DRG as well.
+## Using it
 
-Running on macOS is *not* supported.
+The first launch asks for the game folder, which it usually finds by itself, and optionally for a mod.io token.
 
-### Linux Support
+Add mods by pasting a mod.io link, by dropping `.pak` or `.zip` files onto the window, or by importing your mod.io subscriptions. Nothing reaches the game until "Apply changes", which needs the game closed. The "?" button opens the help page.
 
-To launch the program on Linux distros, use the following commands:
+If mods do not load, add `-disablemodding` to the game's Steam launch options and try again. It is normally unnecessary, because the hook turns the game's own mod manager off as the game starts, but that is the fallback when it does not, particularly after a game update.
 
-```sh
-export LD_LIBRARY_PATH=~/opt/lib:$LD_LIBRARY_PATH
-env -u WAYLAND_DISPLAY ./mint
+## Removing it
 
-# Credits to https://github.com/trumank/mint/issues/299#issuecomment-3401198284
-```
+Press "Uninstall all" first, which takes the mods back out of the game, then delete the folder you unpacked.
 
-## Contributing
+That leaves your profiles and the mods it downloaded behind, and the downloads can run to several hundred megabytes. They live outside the program folder, in `%APPDATA%\mint` and `%LOCALAPPDATA%\mint`, and the settings dialog has links that open both. Delete those two to remove every trace. If you came from mint-notag, the folders are named `drg-mod-integration` instead, because mint-easy keeps using the ones you already had.
 
-If you are interested in contributing directly to this repository, please see:
+## Compatibility
 
-- [Contribution Guidelines](./CONTRIBUTING.md)
-- [Code of Conduct](https://github.com/Strappazzon/.github/blob/-/CODE_OF_CONDUCT.md)
+Windows and the Steam version of the game. The config and cache formats stay compatible with mint-notag, including the legacy `drg-mod-integration` directories, so an existing setup is picked up as it is.
 
-## Licensing
+## Building
 
-The code is open source under the terms of the [MIT License](../LICENSE.txt).
+See [BUILDING.md](../BUILDING.md).
 
-App icon "Rock" from [Icons8](https://icons8.com/icon/6zZTdWRZoWil/rock).
+## Support
 
-By contributing to this repository, you agree that the content you contribute may be provided under the terms of the [MIT License](../LICENSE.txt).
+This is a personal vibe-coded fork, shared in case it is useful to others. Bug reports and suggestions are welcome as issues.
+
+## License
+
+MIT, unchanged from both projects this builds on. See [LICENSE.txt](../LICENSE.txt).

@@ -1,6 +1,6 @@
-# Building mint-notag
+# Building mint-easy
 
-This guide should assist you in compiling and running mint-notag on both Windows and Linux.
+This guide should assist you in compiling and running mint-easy on both Windows and Linux.
 
 ## Requirements
 
