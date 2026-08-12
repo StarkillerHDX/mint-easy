@@ -51,6 +51,26 @@ fn spec_mod_id(spec: &ModSpecification) -> Option<u32> {
         .and_then(|m| m.as_str().parse::<u32>().ok())
 }
 
+/// The downloaded file for one mod, when the cache has it: its pinned version, or the newest.
+pub fn cached_blob(cache: &ProviderCache, spec: &ModSpecification) -> Option<String> {
+    let lock = cache.read().unwrap();
+    let prov = lock.get::<ModioCache>(MODIO_PROVIDER_ID)?;
+    let captures = re_mod().captures(&spec.url)?;
+    let mod_id = captures
+        .name("mod_id")
+        .and_then(|m| m.as_str().parse::<u32>().ok())
+        .or_else(|| {
+            captures
+                .name("name_id")
+                .and_then(|n| prov.mod_id_map.get(n.as_str()).copied())
+        })?;
+    let modfile = captures
+        .name("modfile_id")
+        .and_then(|m| m.as_str().parse::<u32>().ok())
+        .or_else(|| prov.mods.get(&mod_id).and_then(|m| m.latest_modfile))?;
+    prov.modfile_blobs.get(&modfile).map(|b| b.0.clone())
+}
+
 /// Blob names the given mods still need: the pinned file of each, or the newest one when the
 /// mod is not pinned to a version. Everything else in the cache is a leftover download.
 pub fn blobs_in_use<'a>(

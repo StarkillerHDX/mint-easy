@@ -115,6 +115,18 @@ impl ModStore {
         &self.cache
     }
 
+    /// The mod's file as it sits on this machine, if it was ever downloaded. A mod added
+    /// from disk is its own file already.
+    pub fn cached_file(&self, spec: &ModSpecification) -> Option<PathBuf> {
+        let local = Path::new(&spec.url);
+        if local.is_file() {
+            return Some(local.to_path_buf());
+        }
+        let blob = modio::cached_blob(&self.cache, spec)?;
+        let path = self.blob_dir().join(blob);
+        path.is_file().then_some(path)
+    }
+
     pub fn get_provider_factories() -> impl Iterator<Item = &'static ProviderFactory> {
         inventory::iter::<ProviderFactory>()
     }

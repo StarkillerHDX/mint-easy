@@ -54,6 +54,7 @@ pub enum Message {
     FetchModDetails(FetchModDetails),
     FetchThumbnail(FetchThumbnail),
     ImportSubscriptions(ImportSubscriptions),
+    ExtractMod(ExtractMod),
 }
 
 impl Message {
@@ -69,6 +70,68 @@ impl Message {
             Self::FetchModDetails(msg) => msg.receive(app),
             Self::FetchThumbnail(msg) => msg.receive(app),
             Self::ImportSubscriptions(msg) => msg.receive(app),
+            Self::ExtractMod(msg) => msg.receive(app),
+        }
+    }
+}
+
+/// Writing a mod's own files out. A pak can run to hundreds of megabytes, so the work
+/// happens off the UI thread.
+#[derive(Debug)]
+pub struct ExtractMod {
+    rid: RequestID,
+    result: Result<String>,
+}
+
+impl ExtractMod {
+    pub fn send(
+        app: &mut App,
+        ctx: &egui::Context,
+        source: PathBuf,
+        dest_dir: PathBuf,
+        stem: String,
+        assets: bool,
+    ) -> MessageHandle<()> {
+        let rid = app.request_counter.next();
+        let tx = app.tx.clone();
+        let ctx = ctx.clone();
+        MessageHandle {
+            rid,
+            handle: tokio::task::spawn(async move {
+                let result = tokio::task::spawn_blocking(move || {
+                    if assets {
+                        crate::extract::unpack(&source, &dest_dir, &stem)
+                            .map(|(dir, count)| format!("Unpacked {count} files to {}", dir.display()))
+                    } else {
+                        crate::extract::save_pak(&source, &dest_dir, &stem)
+                            .map(|dest| format!("Saved {}", dest.display()))
+                    }
+                })
+                .await
+                .unwrap();
+                tx.send(Message::ExtractMod(ExtractMod { rid, result }))
+                    .await
+                    .unwrap();
+                ctx.request_repaint();
+            }),
+            state: (),
+        }
+    }
+
+    fn receive(self, app: &mut App) {
+        if app.extract_rid.as_ref().map_or(false, |r| r.rid == self.rid) {
+            app.extract_rid = None;
+            match self.result {
+                Ok(message) => {
+                    info!("{message}");
+                    app.last_action = Some(LastAction::success(message));
+                }
+                Err(e) => {
+                    error!("extracting a mod failed: {e:#}");
+                    app.last_action =
+                        Some(LastAction::failure("Could not write the mod files".to_string()));
+                }
+            }
         }
     }
 }

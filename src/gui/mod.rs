@@ -196,6 +196,7 @@ pub struct App {
     fetch_thumbnail_rid: HashMap<u32, MessageHandle<()>>,
     /// Forces the drag-drop overlay on, since a capture cannot produce a real drag.
     demo_drop: bool,
+    extract_rid: Option<MessageHandle<()>>,
 }
 
 struct LintOptions {
@@ -354,6 +355,7 @@ impl App {
             thumbnail_failed: HashSet::default(),
             fetch_thumbnail_rid: HashMap::default(),
             demo_drop: std::env::var_os("MINT_EASY_DEMO_DROP").is_some(),
+            extract_rid: None,
         };
 
         // Test hooks so automated window captures can show a dialog or banner.

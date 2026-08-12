@@ -2,6 +2,7 @@
 
 pub mod cleanup;
 pub mod error;
+pub mod extract;
 pub mod gui;
 pub mod integrate;
 pub mod mod_lints;

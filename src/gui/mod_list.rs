@@ -17,12 +17,15 @@ impl App {
             scroll_to_match: bool,
             btn_remove: Option<usize>,
             add_deps: Option<Vec<ModSpecification>>,
+            /// The mod's own file, its display name, and whether to unpack the assets.
+            extract: Option<(PathBuf, String, bool)>,
         }
         let mut ctx = Ctx {
             needs_save: false,
             scroll_to_match: self.scroll_to_match,
             btn_remove: None,
             add_deps: None,
+            extract: None,
         };
 
         let ui_profile = |ui: &mut Ui, profile: &mut ModProfile| {
@@ -495,6 +498,37 @@ impl App {
                                 ui.close_menu();
                             }
 
+                            // the app already holds the file, so no browser or account is needed
+                            let file = self.state.store.cached_file(&mc.spec);
+                            let stem = crate::extract::file_stem(&info.name);
+                            for (label, hover, assets) in [
+                                (
+                                    "Save mod file...",
+                                    "Write this mod's .pak somewhere you choose",
+                                    false,
+                                ),
+                                (
+                                    "Unpack mod assets...",
+                                    "Write everything inside the .pak into a folder you choose",
+                                    true,
+                                ),
+                            ] {
+                                let mut button = ui.add_enabled(file.is_some(), egui::Button::new(label));
+                                button = if file.is_some() {
+                                    button.on_hover_text(hover)
+                                } else {
+                                    button.on_disabled_hover_text(
+                                        "This mod has not been downloaded yet. Apply your changes once, then it is here.",
+                                    )
+                                };
+                                if button.clicked() {
+                                    if let Some(source) = file.clone() {
+                                        ctx.extract = Some((source, stem.clone(), assets));
+                                    }
+                                    ui.close_menu();
+                                }
+                            }
+
                             if ui
                                 .button(RichText::new("Remove from profile").color(theme::ERR))
                                 .clicked()
@@ -776,6 +810,20 @@ impl App {
 
         if let Some(index) = ctx.btn_remove {
             self.pending_delete = Some(index);
+        }
+
+        // the folder picker blocks, so it runs after the list is drawn, not inside a row
+        if let Some((source, stem, assets)) = ctx.extract {
+            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                self.extract_rid = Some(message::ExtractMod::send(
+                    self,
+                    ui.ctx(),
+                    source,
+                    dir,
+                    stem,
+                    assets,
+                ));
+            }
         }
 
         if let Some(add_deps) = ctx.add_deps {
