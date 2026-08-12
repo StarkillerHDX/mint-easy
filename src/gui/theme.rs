@@ -1,13 +1,13 @@
-// DRG theme: the dark and light color schemes, the egui Visuals built from them,
-// and font loading for the gui. `pal()` returns the colors of the scheme in use;
-// `apply()` switches schemes and is the only place that writes the visuals.
+// DRG theme: how the app looks. `pal()` returns the colors of the scheme in use
+// and `apply()` switches schemes, the only place that writes the egui visuals;
+// `metrics()` returns the sizes the mod rows are built from. Fonts load here too.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui;
 use eframe::epaint::{Color32, Rounding, Stroke};
 
-use super::GuiTheme;
+use super::{GuiTheme, RowSize};
 
 /// Every color the gui paints with, in the roles it paints them for.
 pub(super) struct Palette {
@@ -36,7 +36,7 @@ pub(super) struct Palette {
     /// DRG orange, for areas that carry black text and for the progress bar.
     pub accent: Color32,
     /// Accent for text, thin lines and small marks; darkened for the light
-    /// scheme, where the orange itself reaches 1.8:1 against the panel.
+    /// scheme, where the orange itself is too weak against the panel.
     pub accent_fg: Color32,
     pub accent_faint: Color32,
     pub drop_scrim: Color32,
@@ -107,8 +107,98 @@ static LIGHT: Palette = Palette {
     err: Color32::from_rgb(0xaa, 0x39, 0x1c),
 };
 
+/// Every size a mod row is built from, so one setting can grow the whole row.
+/// Sizes outside the list (dialogs, the bottom bar, the update card) are fixed.
+pub(super) struct Metrics {
+    /// Height of the row content; the state bar on the left is drawn this tall.
+    pub row_height: f32,
+    pub row_margin_y: f32,
+    pub row_spacing_x: f32,
+    pub bar_width: f32,
+    pub thumb_w: f32,
+    pub thumb_h: f32,
+    pub tile_glyph: f32,
+    pub handle_w: f32,
+    pub handle_h: f32,
+    pub dot_radius: f32,
+    pub dot_gap_x: f32,
+    pub dot_gap_y: f32,
+    pub toggle_w: f32,
+    pub toggle_h: f32,
+    pub knob: f32,
+    pub name_size: f32,
+    /// Version, note excerpt and author line.
+    pub small_size: f32,
+    pub badge: f32,
+    pub badge_glyph: f32,
+    pub chip_size: f32,
+    pub chip_pad_x: f32,
+    pub chip_pad_y: f32,
+    pub icon: f32,
+    pub icon_glyph: f32,
+    pub menu_size: f32,
+}
+
+static COMPACT: Metrics = Metrics {
+    row_height: 34.0,
+    row_margin_y: 5.0,
+    row_spacing_x: 10.0,
+    bar_width: 3.0,
+    thumb_w: 56.0,
+    thumb_h: 32.0,
+    tile_glyph: 10.0,
+    handle_w: 12.0,
+    handle_h: 26.0,
+    dot_radius: 1.4,
+    dot_gap_x: 5.0,
+    dot_gap_y: 7.0,
+    toggle_w: 34.0,
+    toggle_h: 18.0,
+    knob: 12.0,
+    name_size: 14.0,
+    small_size: 11.0,
+    badge: 18.0,
+    badge_glyph: 11.0,
+    chip_size: 10.0,
+    chip_pad_x: 7.0,
+    chip_pad_y: 2.0,
+    icon: 18.0,
+    icon_glyph: 11.0,
+    menu_size: 14.0,
+};
+
+// Half again as tall, with the thumbnail keeping the shape mod.io images have.
+static LARGE: Metrics = Metrics {
+    row_height: 50.0,
+    row_margin_y: 6.0,
+    row_spacing_x: 12.0,
+    bar_width: 4.0,
+    thumb_w: 84.0,
+    thumb_h: 48.0,
+    tile_glyph: 12.0,
+    handle_w: 14.0,
+    handle_h: 34.0,
+    dot_radius: 1.8,
+    dot_gap_x: 6.0,
+    dot_gap_y: 9.0,
+    toggle_w: 44.0,
+    toggle_h: 24.0,
+    knob: 16.0,
+    name_size: 17.0,
+    small_size: 13.0,
+    badge: 22.0,
+    badge_glyph: 13.0,
+    chip_size: 12.0,
+    chip_pad_x: 8.0,
+    chip_pad_y: 3.0,
+    icon: 22.0,
+    icon_glyph: 13.0,
+    menu_size: 17.0,
+};
+
 static IS_LIGHT: AtomicBool = AtomicBool::new(false);
 static SYSTEM_IS_LIGHT: AtomicBool = AtomicBool::new(false);
+static IS_LARGE: AtomicBool = AtomicBool::new(false);
 
 /// The colors of the scheme in use. Free-standing because the gui paints from
 /// plain functions as much as from methods, and the app has one window.
@@ -118,6 +208,20 @@ pub(super) fn pal() -> &'static Palette {
     } else {
         &DARK
     }
+}
+
+/// The sizes the mod rows are built from.
+pub(super) fn metrics() -> &'static Metrics {
+    if IS_LARGE.load(Ordering::Relaxed) {
+        &LARGE
+    } else {
+        &COMPACT
+    }
+}
+
+/// Sets the row size. Nothing else needs telling: the rows read this while drawing.
+pub(super) fn set_row_size(size: RowSize) {
+    IS_LARGE.store(size == RowSize::Large, Ordering::Relaxed);
 }
 
 /// The scheme the desktop asks for, which "System" follows.

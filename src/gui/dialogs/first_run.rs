@@ -87,7 +87,8 @@ impl App {
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
-                ui.set_width(560.0);
+                // as wide as the settings dialog, so the install path shows in full
+                ui.set_width(600.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
 
                 dialog_header(
@@ -101,7 +102,7 @@ impl App {
                     ui.spacing_mut().item_spacing.y = 10.0;
 
                     ui.horizontal(|ui| {
-                        form_label(ui, 110.0, "GAME", None);
+                        form_label(ui, FORM_LABEL_W, "GAME", None);
                         okmark(ui, window.game_pak.is_some());
                         let (text, text_color, stroke) = if window.game_pak.is_some() {
                             (
@@ -137,7 +138,7 @@ impl App {
                     }
 
                     ui.horizontal(|ui| {
-                        form_label(ui, 110.0, "MOD.IO ACCOUNT", None);
+                        form_label(ui, FORM_LABEL_W, "MOD.IO ACCOUNT", None);
                         okmark(ui, matches!(window.token_status, TokenStatus::Valid));
                         let res = ui.add_enabled(
                             window.check_rid.is_none(),

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use crate::{
-    gui::GuiTheme,
+    gui::{GuiTheme, RowSize},
     providers::{ModInfo, ModSpecification, ModStore},
     Dirs,
 };
@@ -456,6 +456,8 @@ pub struct Config {
     pub sorting_config: Option<SortingConfig>,
     #[serde(default = "default_true")]
     pub confirm_deletion: bool,
+    #[serde(default)]
+    pub row_size: RowSize,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -535,6 +537,7 @@ impl Default for Config!["0.0.0"] {
             gui_theme: None,
             sorting_config: None,
             confirm_deletion: true,
+            row_size: RowSize::default(),
         }
     }
 }
@@ -549,6 +552,7 @@ impl Default for Config!["0.1.0"] {
             gui_theme: None,
             sorting_config: None,
             confirm_deletion: true,
+            row_size: RowSize::default(),
         }
     }
 }
@@ -561,6 +565,7 @@ impl From<Config!["0.0.0"]> for Config!["0.1.0"] {
             gui_theme: legacy.gui_theme,
             sorting_config: legacy.sorting_config,
             confirm_deletion: legacy.confirm_deletion,
+            row_size: legacy.row_size,
         }
     }
 }

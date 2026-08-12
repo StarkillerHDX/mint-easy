@@ -92,12 +92,18 @@ pub(in crate::gui) fn section(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         });
 }
 
+/// Width of the label column: one value for every dialog, or their fields stop
+/// lining up. It has to fit the longest label the dialogs use.
+pub(in crate::gui) const FORM_LABEL_W: f32 = 110.0;
+
 /// Fixed-width label slot so all fields in a dialog line up.
 pub(in crate::gui) fn form_label(ui: &mut Ui, width: f32, text: &str, tooltip: Option<&str>) {
     ui.allocate_ui_with_layout(
         egui::vec2(width, 24.0),
         Layout::left_to_right(Align::Center),
         |ui| {
+            // set_min_width, or the slot shrinks to the text and the field after it moves
+            ui.set_min_width(width);
             let label = ui.label(RichText::new(text).size(12.0).color(theme::pal().text_dim));
             if let Some(tip) = tooltip {
                 label.on_hover_text(tip);

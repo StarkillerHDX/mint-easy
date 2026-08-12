@@ -114,6 +114,14 @@ pub enum GuiTheme {
     Dark,
 }
 
+/// How much room one mod takes in the list. The sizes live in `theme::metrics`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum RowSize {
+    #[default]
+    Compact,
+    Large,
+}
+
 #[derive(PartialEq, Debug, EnumIter, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum SortBy {
     Enabled,
@@ -703,6 +711,7 @@ impl eframe::App for App {
             self.has_run_init = true;
             self.system_light = system_light;
             theme::set_system_scheme(system_light);
+            theme::set_row_size(self.state.config.row_size);
             theme::apply(ctx, self.state.config.gui_theme);
         }
 

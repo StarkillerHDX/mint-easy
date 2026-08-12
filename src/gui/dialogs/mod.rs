@@ -24,7 +24,7 @@ pub(in crate::gui) use settings::{TokenStatus, WindowSettings};
 
 pub(in crate::gui) use chrome::{dialog_header, divider};
 
-use chrome::{accent_button, form_label, section};
+use chrome::{accent_button, form_label, section, FORM_LABEL_W};
 
 pub(super) struct WindowProviderParameters {
     pub(super) tx: Sender<(RequestID, Result<()>)>,
@@ -125,7 +125,7 @@ impl App {
                         for p in window.factory.parameters {
                             ui.horizontal(|ui| {
                                 let label = if is_modio { "Access token" } else { p.name };
-                                form_label(ui, 110.0, label, Some(p.description));
+                                form_label(ui, FORM_LABEL_W, label, Some(p.description));
                                 let res = ui.add(
                                     egui::TextEdit::singleline(
                                         window.parameters.entry(p.id.to_string()).or_default(),

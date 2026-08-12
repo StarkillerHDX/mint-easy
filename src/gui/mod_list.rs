@@ -73,7 +73,7 @@ impl App {
                 }) = info.modio_tags.as_ref()
                 {
                     let mut mk_chip = |tag_str: &str, ui: &mut Ui| {
-                        let font_id = egui::FontId::proportional(10.0);
+                        let font_id = egui::FontId::proportional(theme::metrics().chip_size);
                         let mut job = LayoutJob::default();
                         let mut is_match = false;
                         if !self.search_string.is_empty() {
@@ -109,9 +109,10 @@ impl App {
                             );
                         }
 
+                        let m = theme::metrics();
                         let res = egui::Frame::none()
                             .stroke(egui::Stroke::new(1.0, theme::pal().border_light))
-                            .inner_margin(egui::Margin::symmetric(7.0, 2.0))
+                            .inner_margin(egui::Margin::symmetric(m.chip_pad_x, m.chip_pad_y))
                             .show(ui, |ui| {
                                 ui.label(job);
                             })
@@ -232,8 +233,7 @@ impl App {
                     if let Some(modio_id) = info.modio_id {
                         if let Some(texture) = self.thumbnail_textures.get(&modio_id) {
                             ui.add(
-                                egui::Image::new(texture)
-                                    .fit_to_exact_size(egui::vec2(56.0, 32.0)),
+                                egui::Image::new(texture).fit_to_exact_size(thumb_size()),
                             )
                             .on_hover_text("From mod.io");
                             drew_thumb = true;
@@ -251,8 +251,7 @@ impl App {
                                     Default::default(),
                                 );
                                 ui.add(
-                                    egui::Image::new(&texture)
-                                        .fit_to_exact_size(egui::vec2(56.0, 32.0)),
+                                    egui::Image::new(&texture).fit_to_exact_size(thumb_size()),
                                 )
                                 .on_hover_text("From mod.io");
                                 self.thumbnail_textures.insert(modio_id, texture);
@@ -334,6 +333,7 @@ impl App {
                     let mut job = LayoutJob::default();
                     let mut is_match = false;
                     let default = TextFormat {
+                        font_id: egui::FontId::proportional(theme::metrics().name_size),
                         color: if mc.enabled {
                             theme::pal().text_bright
                         } else {
@@ -348,7 +348,7 @@ impl App {
                                 TextFormat {
                                     background: theme::pal().accent,
                                     color: Color32::BLACK,
-                                    ..Default::default()
+                                    ..default.clone()
                                 }
                             } else {
                                 default.clone()
@@ -378,7 +378,11 @@ impl App {
                             }
 
                             if let Some(version) = self.state.store.get_version_name(&mc.spec) {
-                                ui.label(RichText::new(version).color(theme::pal().text_faint).size(11.0));
+                                ui.label(
+                                    RichText::new(version)
+                                        .color(theme::pal().text_faint)
+                                        .size(theme::metrics().small_size),
+                                );
                             }
 
                             if mc.priority != 0 {
@@ -406,7 +410,7 @@ impl App {
                                 ui.label(
                                     egui::RichText::new(note_str)
                                         .color(theme::pal().text_faint)
-                                        .size(11.0)
+                                        .size(theme::metrics().small_size)
                                         .italics(),
                                 )
                                 .on_hover_text(note);
@@ -417,14 +421,18 @@ impl App {
                             ui.label(
                                 RichText::new(format!("By: {author}"))
                                     .color(theme::pal().text_by)
-                                    .size(11.0),
+                                    .size(theme::metrics().small_size),
                             );
                         } else if info.provider == "file" {
                             let file_name = std::path::Path::new(&mc.spec.url)
                                 .file_name()
                                 .map(|f| f.to_string_lossy().into_owned())
                                 .unwrap_or_default();
-                            ui.label(RichText::new(file_name).color(theme::pal().text_by).size(11.0));
+                            ui.label(
+                                RichText::new(file_name)
+                                    .color(theme::pal().text_by)
+                                    .size(theme::metrics().small_size),
+                            );
                         }
                     });
 
@@ -610,8 +618,9 @@ impl App {
                         ModOrGroup::Individual(m) => m.enabled,
                         ModOrGroup::Group { enabled, .. } => *enabled,
                     };
-                    let (accent_rect, _) =
-                        ui.allocate_exact_size(egui::vec2(3.0, 34.0), egui::Sense::hover());
+                    let m = theme::metrics();
+                    let (accent_rect, _) = ui
+                        .allocate_exact_size(egui::vec2(m.bar_width, m.row_height), egui::Sense::hover());
                     if enabled {
                         ui.painter().rect_filled(accent_rect, 0.0, theme::pal().accent_fg);
                     }
@@ -675,19 +684,20 @@ impl App {
                     no_matches_notice(ui);
                 }
                 for (store_index, item, _) in items {
+                    let m = theme::metrics();
                     let mut frame = egui::Frame::none();
-                    frame.inner_margin = egui::Margin::symmetric(12.0, 5.0);
+                    frame.inner_margin = egui::Margin::symmetric(12.0, m.row_margin_y);
                     let hover_rect = egui::Rect::from_min_size(
                         ui.cursor().min,
-                        egui::vec2(ui.available_width(), 44.0),
+                        egui::vec2(ui.available_width(), m.row_height + 2.0 * m.row_margin_y),
                     );
                     if ui.rect_contains_pointer(hover_rect) {
                         frame.fill = theme::pal().row_hover;
                     }
                     let res = frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.set_min_height(34.0);
-                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui.set_min_height(m.row_height);
+                            ui.spacing_mut().item_spacing.x = m.row_spacing_x;
                             ui_item(&mut ctx, ui, item, store_index);
                         });
                     });
@@ -704,11 +714,12 @@ impl App {
                     .show(
                         profile.mods.iter_mut().enumerate(),
                         |ui, (_index, item), handle, state| {
+                            let m = theme::metrics();
                             let mut frame = egui::Frame::none();
-                            frame.inner_margin = egui::Margin::symmetric(12.0, 5.0);
+                            frame.inner_margin = egui::Margin::symmetric(12.0, m.row_margin_y);
                             let hover_rect = egui::Rect::from_min_size(
                                 ui.cursor().min,
-                                egui::vec2(ui.available_width(), 44.0),
+                                egui::vec2(ui.available_width(), m.row_height + 2.0 * m.row_margin_y),
                             );
                             if state.dragged {
                                 frame.fill = theme::pal().control;
@@ -717,8 +728,8 @@ impl App {
                             }
                             let res = frame.show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.set_min_height(34.0);
-                                    ui.spacing_mut().item_spacing.x = 10.0;
+                                    ui.set_min_height(m.row_height);
+                                    ui.spacing_mut().item_spacing.x = m.row_spacing_x;
                                     handle.ui(ui, |ui| {
                                         drag_handle_dots(ui);
                                     });
@@ -892,15 +903,18 @@ fn empty_profile_notice(ui: &mut Ui) {
 
 // Drawn directly so no font needs to supply a suitable glyph.
 fn drag_handle_dots(ui: &mut Ui) {
-    let (rect, _response) = ui.allocate_exact_size(egui::vec2(12.0, 26.0), egui::Sense::hover());
+    let m = theme::metrics();
+    let (rect, _response) =
+        ui.allocate_exact_size(egui::vec2(m.handle_w, m.handle_h), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         for row in 0..3 {
             for col in 0..2 {
                 let pos = egui::pos2(
-                    rect.center().x - 2.5 + col as f32 * 5.0,
-                    rect.center().y - 7.0 + row as f32 * 7.0,
+                    rect.center().x - m.dot_gap_x / 2.0 + col as f32 * m.dot_gap_x,
+                    rect.center().y - m.dot_gap_y + row as f32 * m.dot_gap_y,
                 );
-                ui.painter().circle_filled(pos, 1.4, theme::pal().knob_off);
+                ui.painter()
+                    .circle_filled(pos, m.dot_radius, theme::pal().knob_off);
             }
         }
     }
@@ -913,40 +927,54 @@ pub(super) fn category_badge(
     text: Color32,
     border: Color32,
 ) -> egui::Response {
-    let (rect, res) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    let m = theme::metrics();
+    let (rect, res) = ui.allocate_exact_size(egui::vec2(m.badge, m.badge), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         ui.painter()
             .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
-        glyph_centered(ui, rect, letter, 11.0, text);
+        glyph_centered(ui, rect, letter, m.badge_glyph, text);
     }
     res
 }
 
 // Marks a row the last check found sharing files with another mod.
 fn overlap_chip(ui: &mut Ui, mark: &OverlapMark) {
+    let m = theme::metrics();
     egui::Frame::none()
         .stroke(egui::Stroke::new(1.0, theme::pal().accent_fg))
-        .inner_margin(egui::Margin::symmetric(7.0, 2.0))
+        .inner_margin(egui::Margin::symmetric(m.chip_pad_x, m.chip_pad_y))
         .show(ui, |ui| {
-            ui.label(RichText::new("OVERLAP").size(10.0).color(theme::pal().accent_fg));
+            ui.label(
+                RichText::new("OVERLAP")
+                    .size(m.chip_size)
+                    .color(theme::pal().accent_fg),
+            );
         })
         .response
         .on_hover_text(mark.tooltip());
 }
 
+/// The size a row's thumbnail and its stand-in tile are drawn at.
+fn thumb_size() -> egui::Vec2 {
+    let m = theme::metrics();
+    egui::vec2(m.thumb_w, m.thumb_h)
+}
+
 fn thumb_tile(ui: &mut Ui, label: &str, hover: &str) {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(56.0, 32.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(thumb_size(), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         ui.painter().rect_filled(rect, 0.0, theme::pal().tile);
         ui.painter()
             .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::pal().border));
-        glyph_centered(ui, rect, label, 10.0, theme::pal().text_faint);
+        let m = theme::metrics();
+        glyph_centered(ui, rect, label, m.tile_glyph, theme::pal().text_faint);
     }
     response.on_hover_text(hover);
 }
 
 fn icon_button(ui: &mut Ui, glyph: &str, hover: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    let m = theme::metrics();
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(m.icon, m.icon), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let (border, color) = if response.hovered() {
             (theme::pal().accent_fg, theme::pal().accent_fg)
@@ -955,14 +983,16 @@ fn icon_button(ui: &mut Ui, glyph: &str, hover: &str) -> egui::Response {
         };
         ui.painter()
             .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
-        glyph_centered(ui, rect, glyph, 11.0, color);
+        glyph_centered(ui, rect, glyph, m.icon_glyph, color);
     }
     response.on_hover_text_at_pointer(hover)
 }
 
 // Drawn directly so no font needs to supply a pencil glyph.
 fn note_icon_button(ui: &mut Ui, hover: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+    let m = theme::metrics();
+    let k = m.icon / 18.0;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(m.icon, m.icon), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let (border, color) = if response.hovered() {
             (theme::pal().accent_fg, theme::pal().accent_fg)
@@ -973,14 +1003,14 @@ fn note_icon_button(ui: &mut Ui, hover: &str) -> egui::Response {
             .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
         let c = rect.center();
         ui.painter().line_segment(
-            [c + egui::vec2(-1.0, 1.0), c + egui::vec2(3.5, -3.5)],
-            egui::Stroke::new(2.0, color),
+            [c + egui::vec2(-1.0, 1.0) * k, c + egui::vec2(3.5, -3.5) * k],
+            egui::Stroke::new(2.0 * k, color),
         );
         ui.painter().add(egui::Shape::convex_polygon(
             vec![
-                c + egui::vec2(-3.5, 3.5),
-                c + egui::vec2(-2.0, 1.0),
-                c + egui::vec2(-1.0, 2.0),
+                c + egui::vec2(-3.5, 3.5) * k,
+                c + egui::vec2(-2.0, 1.0) * k,
+                c + egui::vec2(-1.0, 2.0) * k,
             ],
             color,
             egui::Stroke::NONE,
@@ -1000,7 +1030,10 @@ fn row_menu_button(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;
         v.widgets.active.bg_stroke = egui::Stroke::NONE;
         // no tooltip: it would cover the menu this button opens
-        ui.menu_button(RichText::new("...").size(14.0), content);
+        ui.menu_button(
+            RichText::new("...").size(theme::metrics().menu_size),
+            content,
+        );
     });
 }
 

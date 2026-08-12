@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::chrome::{dialog_header, divider, form_label, section, section_title};
+use super::chrome::{dialog_header, divider, form_label, section, section_title, FORM_LABEL_W};
 use super::*;
 
 #[derive(Debug)]
@@ -145,7 +145,8 @@ impl App {
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .frame(egui::Frame::window(&ctx.style()).inner_margin(egui::Margin::ZERO))
             .show(ctx, |ui| {
-                ui.set_width(560.0);
+                // wide enough for the install path to show in full beside the label column
+                ui.set_width(600.0);
                 ui.spacing_mut().item_spacing.y = 6.0;
 
                 if dialog_header(ui, "Settings", None, true) {
@@ -157,7 +158,7 @@ impl App {
                     ui.horizontal(|ui| {
                         form_label(
                             ui,
-                            130.0,
+                            FORM_LABEL_W,
                             "Installation",
                             Some("The folder Deep Rock Galactic is installed in"),
                         );
@@ -185,7 +186,7 @@ impl App {
                 section(ui, |ui| {
                     section_title(ui, "mod.io account");
                     ui.horizontal(|ui| {
-                        form_label(ui, 130.0, "Status", None);
+                        form_label(ui, FORM_LABEL_W, "Status", None);
                         match &window.token_status {
                             TokenStatus::NoToken => {
                                 ui.label(
@@ -242,7 +243,7 @@ impl App {
                     ui.horizontal(|ui| {
                         form_label(
                             ui,
-                            130.0,
+                            FORM_LABEL_W,
                             "Confirm deletions",
                             Some("Ask before deleting mods or profiles"),
                         );
@@ -253,7 +254,7 @@ impl App {
                     ui.horizontal(|ui| {
                         form_label(
                             ui,
-                            130.0,
+                            FORM_LABEL_W,
                             "Update check",
                             Some("How CHECK UPDATES looks for new versions"),
                         );
@@ -276,7 +277,7 @@ impl App {
                         });
                     });
                     ui.horizontal(|ui| {
-                        form_label(ui, 130.0, "Color scheme", None);
+                        form_label(ui, FORM_LABEL_W, "Color scheme", None);
                         egui::ComboBox::from_id_source("settings-color-scheme")
                             .width(160.0)
                             .selected_text(
@@ -311,6 +312,40 @@ impl App {
                                 }
                             });
                     });
+                    ui.horizontal(|ui| {
+                        form_label(
+                            ui,
+                            FORM_LABEL_W,
+                            "Mod list",
+                            Some("How much room each mod takes in the list"),
+                        );
+                        egui::ComboBox::from_id_source("settings-row-size")
+                            .width(160.0)
+                            .selected_text(match config.row_size {
+                                RowSize::Compact => "Compact rows",
+                                RowSize::Large => "Large rows",
+                            })
+                            .show_ui(ui, |ui| {
+                                let changed = ui
+                                    .selectable_value(
+                                        &mut config.row_size,
+                                        RowSize::Compact,
+                                        "Compact rows",
+                                    )
+                                    .changed()
+                                    || ui
+                                        .selectable_value(
+                                            &mut config.row_size,
+                                            RowSize::Large,
+                                            "Large rows",
+                                        )
+                                        .changed();
+                                if changed {
+                                    theme::set_row_size(config.row_size);
+                                    config.save().unwrap();
+                                }
+                            });
+                    });
                 });
                 divider(ui);
 
@@ -319,7 +354,7 @@ impl App {
                     ui.horizontal(|ui| {
                         form_label(
                             ui,
-                            130.0,
+                            FORM_LABEL_W,
                             "Unused files",
                             Some(
                                 "Downloaded mods and copies of mod files that no profile uses \
