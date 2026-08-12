@@ -254,14 +254,14 @@ fn download_phase(ui: &mut Ui, app: &App, state: &ApplyProgress, cancel: &mut bo
                             .unwrap_or_else(|| spec.url.clone());
                         let (mark, color, right) = match state.fetch.get(spec) {
                             Some(SpecFetchProgress::Complete) => {
-                                (Mark::Done, theme::OK, mb(state.completed_size(spec)))
+                                (Mark::Done, theme::pal().ok, mb(state.completed_size(spec)))
                             }
                             Some(SpecFetchProgress::Progress { progress, size }) => (
                                 Mark::Current,
-                                theme::ACCENT,
+                                theme::pal().accent_fg,
                                 format!("{} of {}", mb(*progress), mb(*size)),
                             ),
-                            None => (Mark::Queued, theme::TEXT_FAINT, "queued".to_string()),
+                            None => (Mark::Queued, theme::pal().text_faint, "queued".to_string()),
                         };
                         let res = mod_line(ui, mark, color, &name, &right);
                         if mark == Mark::Current {
@@ -286,7 +286,7 @@ fn download_phase(ui: &mut Ui, app: &App, state: &ApplyProgress, cancel: &mut bo
                         ui.label(
                             RichText::new("Everything else is already downloaded.")
                                 .size(11.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::pal().text_faint),
                         );
                     });
                 },
@@ -316,7 +316,7 @@ fn install_phase(ui: &mut Ui, state: &ApplyProgress) {
             mod_line(
                 ui,
                 Mark::Current,
-                theme::ACCENT,
+                theme::pal().accent_fg,
                 "Building mods_P.pak",
                 &format!("{} of {} mods merged", state.merged, state.total),
             );
@@ -333,7 +333,7 @@ fn install_phase(ui: &mut Ui, state: &ApplyProgress) {
                     ui.label(
                         RichText::new("This takes a few seconds. Do not launch the game yet.")
                             .size(11.0)
-                            .color(theme::TEXT_FAINT),
+                            .color(theme::pal().text_faint),
                     );
                 },
             );
@@ -347,20 +347,20 @@ pub(in crate::gui) fn progress_bar(ui: &mut Ui, fraction: f32) {
         return;
     }
     let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, theme::BG);
-    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::BORDER_LIGHT));
+    painter.rect_filled(rect, 0.0, theme::pal().bg);
+    painter.rect_stroke(rect, 0.0, Stroke::new(1.0, theme::pal().border_light));
     let filled = egui::Rect::from_min_size(
         rect.min,
         egui::vec2(rect.width() * fraction.clamp(0.0, 1.0), rect.height()),
     );
-    painter.rect_filled(filled, 0.0, theme::ACCENT);
+    painter.rect_filled(filled, 0.0, theme::pal().accent);
     let pct = format!("{}%", (fraction.clamp(0.0, 1.0) * 100.0).round() as u32);
     painter.text(
         egui::pos2(rect.max.x - 6.0, rect.center().y + 1.6),
         Align2::RIGHT_CENTER,
         pct,
         egui::FontId::proportional(11.0),
-        theme::TEXT,
+        theme::pal().text,
     );
 }
 
@@ -407,7 +407,7 @@ fn mod_line(ui: &mut Ui, mark: Mark, color: Color32, name: &str, right: &str) ->
         ui.add(Label::new(RichText::new(name).size(12.0).color(color)).truncate(true))
             .on_hover_text(name);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(right).size(12.0).color(theme::TEXT_FAINT));
+            ui.label(RichText::new(right).size(12.0).color(theme::pal().text_faint));
         });
     })
     .response

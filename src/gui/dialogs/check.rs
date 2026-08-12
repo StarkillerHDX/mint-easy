@@ -294,7 +294,7 @@ impl App {
                                 ui.spinner();
                                 ui.label(
                                     RichText::new(format!("Checking {scanned} mods."))
-                                        .color(theme::TEXT_DIM),
+                                        .color(theme::pal().text_dim),
                                 );
                             });
                         });
@@ -320,7 +320,7 @@ impl App {
                                         "overlaps"
                                     }
                                 ),
-                                theme::ACCENT,
+                                theme::pal().accent_fg,
                             );
                             section_note(
                                 ui,
@@ -345,7 +345,7 @@ impl App {
                                         "problems"
                                     }
                                 ),
-                                theme::ERR,
+                                theme::pal().err,
                             );
                             for (i, problem) in problems.iter().enumerate() {
                                 let name = self.mod_name(&problem.spec);
@@ -369,7 +369,7 @@ impl App {
                             .map(|s| s.url.clone())
                             .collect::<std::collections::HashSet<_>>();
                         let clean = scanned.saturating_sub(affected.len());
-                        section_heading(ui, "Everything else", theme::OK);
+                        section_heading(ui, "Everything else", theme::pal().ok);
                         egui::Frame::none()
                             .inner_margin(egui::Margin {
                                 left: 16.0,
@@ -381,7 +381,7 @@ impl App {
                                 ui.label(
                                     RichText::new(format!("{clean} mods passed all checks."))
                                         .size(12.0)
-                                        .color(theme::OK),
+                                        .color(theme::pal().ok),
                                 );
                                 if self.state.config.drg_pak_path.is_none() {
                                     ui.label(
@@ -390,7 +390,7 @@ impl App {
                                              because the game folder is not set.",
                                         )
                                         .size(11.0)
-                                        .color(theme::TEXT_FAINT),
+                                        .color(theme::pal().text_faint),
                                     );
                                 }
                             });
@@ -409,7 +409,7 @@ impl App {
                                         egui::Button::new(
                                             RichText::new("CLOSE").color(Color32::BLACK).strong(),
                                         )
-                                        .fill(theme::ACCENT),
+                                        .fill(theme::pal().accent),
                                     )
                                     .clicked()
                                 {
@@ -423,7 +423,7 @@ impl App {
                                         .link(
                                             RichText::new("Check options")
                                                 .size(11.0)
-                                                .color(theme::TEXT_DIM)
+                                                .color(theme::pal().text_dim)
                                                 .underline(),
                                         )
                                         .on_hover_text("Choose which checks run")
@@ -482,7 +482,7 @@ impl App {
             group.files.len(),
             if group.files.len() == 1 { "file" } else { "files" }
         );
-        item_frame(ui, theme::ACCENT, |ui| {
+        item_frame(ui, theme::pal().accent_fg, |ui| {
             // one row per mod, so several names never read as a single long name
             for (i, name) in names.iter().enumerate() {
                 let winner = i == 0;
@@ -491,9 +491,9 @@ impl App {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::hover());
                     let (size, color) = if winner {
-                        (7.0, theme::ACCENT)
+                        (7.0, theme::pal().accent_fg)
                     } else {
-                        (5.0, theme::KNOB_OFF)
+                        (5.0, theme::pal().knob_off)
                     };
                     ui.painter().rect_filled(
                         egui::Rect::from_center_size(rect.center(), egui::vec2(size, size)),
@@ -502,9 +502,9 @@ impl App {
                     );
                     let mut text = RichText::new(name).size(12.5);
                     text = if winner {
-                        text.color(theme::TEXT_BRIGHT).strong()
+                        text.color(theme::pal().text_bright).strong()
                     } else {
-                        text.color(theme::TEXT_DIM)
+                        text.color(theme::pal().text_dim)
                     };
                     // truncate, or a very long mod name widens the whole dialog
                     ui.add(Label::new(text).truncate(true)).on_hover_text(name);
@@ -512,13 +512,13 @@ impl App {
                         ui.label(
                             RichText::new("this version is used")
                                 .size(11.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::pal().text_faint),
                         );
                     }
                 });
             }
             ui.add_space(2.0);
-            ui.label(RichText::new(detail).size(12.0).color(theme::TEXT_BY));
+            ui.label(RichText::new(detail).size(12.0).color(theme::pal().text_by));
             files_fold(ui, format!("overlap-{index}"), &group.files);
         });
     }
@@ -536,17 +536,17 @@ fn problem_item(
     name: &str,
 ) -> Option<ProblemAction> {
     let mut action = None;
-    item_frame(ui, theme::ERR, |ui| {
+    item_frame(ui, theme::pal().err, |ui| {
         ui.add(
             Label::new(
                 RichText::new(format!("{name}: {}", problem.what))
                     .size(12.5)
-                    .color(theme::TEXT_BRIGHT)
+                    .color(theme::pal().text_bright)
                     .strong(),
             )
             .wrap(true),
         );
-        ui.label(RichText::new(&problem.detail).size(12.0).color(theme::TEXT_BY));
+        ui.label(RichText::new(&problem.detail).size(12.0).color(theme::pal().text_by));
         ui.horizontal(|ui| {
             if problem.spec.url.starts_with("https://") && ui.button("Open mod page").clicked() {
                 action = Some(ProblemAction::OpenPage);
@@ -574,7 +574,7 @@ fn section_note(ui: &mut Ui, text: &str) {
             bottom: 8.0,
         })
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).color(theme::TEXT_FAINT));
+            ui.label(RichText::new(text).size(11.5).color(theme::pal().text_faint));
         });
 }
 
@@ -607,8 +607,8 @@ fn item_frame(ui: &mut Ui, accent: Color32, content: impl FnOnce(&mut Ui)) {
         })
         .show(ui, |ui| {
             let res = egui::Frame::none()
-                .fill(theme::BOTTOM_BAR)
-                .stroke(Stroke::new(1.0, theme::BORDER))
+                .fill(theme::pal().bottom_bar)
+                .stroke(Stroke::new(1.0, theme::pal().border))
                 .inner_margin(egui::Margin {
                     left: 13.0,
                     right: 12.0,
@@ -637,18 +637,18 @@ fn files_fold(ui: &mut Ui, id: String, files: &[String]) {
     egui::CollapsingHeader::new(
         RichText::new("Show files")
             .size(11.0)
-            .color(theme::TEXT_FAINT),
+            .color(theme::pal().text_faint),
     )
     .id_source(id)
     .show(ui, |ui| {
         for f in files.iter().take(50) {
-            ui.label(RichText::new(f).size(11.0).color(theme::TEXT_DIM));
+            ui.label(RichText::new(f).size(11.0).color(theme::pal().text_dim));
         }
         if files.len() > 50 {
             ui.label(
                 RichText::new(format!("and {} more", files.len() - 50))
                     .size(11.0)
-                    .color(theme::TEXT_FAINT),
+                    .color(theme::pal().text_faint),
             );
         }
     });

@@ -12,10 +12,31 @@ enum Point {
     Text(&'static str),
     Badge {
         letter: &'static str,
-        color: Color32,
-        border: Color32,
+        kind: BadgeKind,
         text: &'static str,
     },
+}
+
+/// Named rather than colored here, because the topics are a constant and the
+/// colors belong to whichever scheme is in use when the page is drawn.
+enum BadgeKind {
+    Verified,
+    Approved,
+    Sandbox,
+    Required,
+}
+
+impl BadgeKind {
+    /// Letter color and outline color, matching the badges on the mod rows.
+    fn colors(&self) -> (Color32, Color32) {
+        let p = theme::pal();
+        match self {
+            BadgeKind::Verified => (p.ok, p.ok),
+            BadgeKind::Approved => (p.warn, p.warn),
+            BadgeKind::Sandbox => (p.err, p.err),
+            BadgeKind::Required => (p.text, p.text_faint),
+        }
+    }
 }
 
 const BODY_WIDTH: f32 = 596.0;
@@ -99,29 +120,25 @@ const TOPICS: &[(&str, &[Point])] = &[
             ),
             Point::Badge {
                 letter: "V",
-                color: theme::OK,
-                border: theme::OK,
+                kind: BadgeKind::Verified,
                 text: "Verified: it changes nothing about the gameplay, and your progress \
                        counts as normal.",
             },
             Point::Badge {
                 letter: "A",
-                color: theme::WARN,
-                border: theme::WARN,
+                kind: BadgeKind::Approved,
                 text: "Approved: it changes the gameplay and your progress still counts. \
                        Everyone in the mission should have it.",
             },
             Point::Badge {
                 letter: "S",
-                color: theme::ERR,
-                border: theme::ERR,
+                kind: BadgeKind::Sandbox,
                 text: "Sandbox: the mod manager inside the game would turn off progress for \
                        these. Loaded through this app they behave like any other mod.",
             },
             Point::Badge {
                 letter: "R",
-                color: theme::TEXT,
-                border: theme::TEXT_FAINT,
+                kind: BadgeKind::Required,
                 text: "Tagged \"required by all\" on mod.io, which is the author's advice that \
                        everyone in the lobby needs it.",
             },
@@ -209,7 +226,7 @@ impl App {
                                         egui::Button::new(
                                             RichText::new("CLOSE").color(Color32::BLACK).strong(),
                                         )
-                                        .fill(theme::ACCENT),
+                                        .fill(theme::pal().accent),
                                     )
                                     .clicked()
                                 {
@@ -240,7 +257,7 @@ fn topic(ui: &mut Ui, title: &str, points: &[Point]) {
             ui.label(
                 RichText::new(title.to_uppercase())
                     .size(11.0)
-                    .color(theme::ACCENT)
+                    .color(theme::pal().accent_fg)
                     .strong(),
             );
             ui.add_space(8.0);
@@ -250,15 +267,11 @@ fn topic(ui: &mut Ui, title: &str, points: &[Point]) {
                     Point::Text(text) => {
                         paragraph(ui, text, BODY_WIDTH);
                     }
-                    Point::Badge {
-                        letter,
-                        color,
-                        border,
-                        text,
-                    } => {
+                    Point::Badge { letter, kind, text } => {
+                        let (color, border) = kind.colors();
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
-                            category_badge(ui, letter, *color, *border);
+                            category_badge(ui, letter, color, border);
                             paragraph(ui, text, BODY_WIDTH - 28.0);
                         });
                     }
@@ -271,6 +284,6 @@ fn topic(ui: &mut Ui, title: &str, points: &[Point]) {
 fn paragraph(ui: &mut Ui, text: &str, width: f32) {
     ui.vertical(|ui| {
         ui.set_max_width(width);
-        ui.add(Label::new(RichText::new(text).size(12.5).color(theme::TEXT)).wrap(true));
+        ui.add(Label::new(RichText::new(text).size(12.5).color(theme::pal().text)).wrap(true));
     });
 }

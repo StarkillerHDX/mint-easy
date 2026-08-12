@@ -84,14 +84,14 @@ impl App {
                                     is_match = true;
                                     TextFormat {
                                         font_id: font_id.clone(),
-                                        background: theme::ACCENT,
+                                        background: theme::pal().accent,
                                         color: Color32::BLACK,
                                         ..Default::default()
                                     }
                                 } else {
                                     TextFormat {
                                         font_id: font_id.clone(),
-                                        color: theme::TEXT_DIM,
+                                        color: theme::pal().text_dim,
                                         ..Default::default()
                                     }
                                 };
@@ -103,14 +103,14 @@ impl App {
                                 0.0,
                                 TextFormat {
                                     font_id: font_id.clone(),
-                                    color: theme::TEXT_DIM,
+                                    color: theme::pal().text_dim,
                                     ..Default::default()
                                 },
                             );
                         }
 
                         let res = egui::Frame::none()
-                            .stroke(egui::Stroke::new(1.0, theme::BORDER_LIGHT))
+                            .stroke(egui::Stroke::new(1.0, theme::pal().border_light))
                             .inner_margin(egui::Margin::symmetric(7.0, 2.0))
                             .show(ui, |ui| {
                                 ui.label(job);
@@ -132,8 +132,8 @@ impl App {
                         let res = category_badge(ui, letter, text, border);
                         res.on_hover_ui(|ui| {
                             ui.set_max_width(260.);
-                            ui.label(RichText::new(lead).strong().color(theme::TEXT_BRIGHT));
-                            ui.label(RichText::new(body).color(theme::TEXT));
+                            ui.label(RichText::new(lead).strong().color(theme::pal().text_bright));
+                            ui.label(RichText::new(body).color(theme::pal().text));
                         });
                     };
 
@@ -141,24 +141,24 @@ impl App {
                         ApprovalStatus::Verified => mk_badge(
                             ui,
                             "V",
-                            theme::OK,
-                            theme::OK,
+                            theme::pal().ok,
+                            theme::pal().ok,
                             "Verified.",
                             "No gameplay changes. Safe for normal progression.",
                         ),
                         ApprovalStatus::Approved => mk_badge(
                             ui,
                             "A",
-                            theme::WARN,
-                            theme::WARN,
+                            theme::pal().warn,
+                            theme::pal().warn,
                             "Approved.",
                             "Changes gameplay. Progression still counts.",
                         ),
                         ApprovalStatus::Sandbox => mk_badge(
                             ui,
                             "S",
-                            theme::ERR,
-                            theme::ERR,
+                            theme::pal().err,
+                            theme::pal().err,
                             "Sandbox.",
                             "With the official mod manager this category disables progression. Loaded through this app it has no such effect.",
                         ),
@@ -168,8 +168,8 @@ impl App {
                         RequiredStatus::RequiredByAll => mk_badge(
                             ui,
                             "R",
-                            theme::TEXT,
-                            theme::TEXT_FAINT,
+                            theme::pal().text,
+                            theme::pal().text_faint,
                             "Required by all.",
                             "Everyone in the lobby needs this mod for it to work correctly.",
                         ),
@@ -335,9 +335,9 @@ impl App {
                     let mut is_match = false;
                     let default = TextFormat {
                         color: if mc.enabled {
-                            theme::TEXT_BRIGHT
+                            theme::pal().text_bright
                         } else {
-                            theme::TEXT_BY
+                            theme::pal().text_by
                         },
                         ..Default::default()
                     };
@@ -346,7 +346,7 @@ impl App {
                             let background = if m {
                                 is_match = true;
                                 TextFormat {
-                                    background: theme::ACCENT,
+                                    background: theme::pal().accent,
                                     color: Color32::BLACK,
                                     ..Default::default()
                                 }
@@ -378,11 +378,11 @@ impl App {
                             }
 
                             if let Some(version) = self.state.store.get_version_name(&mc.spec) {
-                                ui.label(RichText::new(version).color(theme::TEXT_FAINT).size(11.0));
+                                ui.label(RichText::new(version).color(theme::pal().text_faint).size(11.0));
                             }
 
                             if mc.priority != 0 {
-                                let color = if mc.priority > 0 { theme::OK } else { theme::ERR };
+                                let color = if mc.priority > 0 { theme::pal().ok } else { theme::pal().err };
                                 ui.label(
                                     RichText::new(format!("P{}", mc.priority))
                                         .color(color)
@@ -405,7 +405,7 @@ impl App {
 
                                 ui.label(
                                     egui::RichText::new(note_str)
-                                        .color(theme::TEXT_FAINT)
+                                        .color(theme::pal().text_faint)
                                         .size(11.0)
                                         .italics(),
                                 )
@@ -416,7 +416,7 @@ impl App {
                         if let Some(author) = &info.author {
                             ui.label(
                                 RichText::new(format!("By: {author}"))
-                                    .color(theme::TEXT_BY)
+                                    .color(theme::pal().text_by)
                                     .size(11.0),
                             );
                         } else if info.provider == "file" {
@@ -424,7 +424,7 @@ impl App {
                                 .file_name()
                                 .map(|f| f.to_string_lossy().into_owned())
                                 .unwrap_or_default();
-                            ui.label(RichText::new(file_name).color(theme::TEXT_BY).size(11.0));
+                            ui.label(RichText::new(file_name).color(theme::pal().text_by).size(11.0));
                         }
                     });
 
@@ -530,7 +530,7 @@ impl App {
                             }
 
                             if ui
-                                .button(RichText::new("Remove from profile").color(theme::ERR))
+                                .button(RichText::new("Remove from profile").color(theme::pal().err))
                                 .clicked()
                             {
                                 ctx.btn_remove = Some(row_index);
@@ -593,7 +593,7 @@ impl App {
                                 ui.close_menu();
                             }
                             if ui
-                                .button(RichText::new("Remove from profile").color(theme::ERR))
+                                .button(RichText::new("Remove from profile").color(theme::pal().err))
                                 .clicked()
                             {
                                 ctx.btn_remove = Some(row_index);
@@ -613,7 +613,7 @@ impl App {
                     let (accent_rect, _) =
                         ui.allocate_exact_size(egui::vec2(3.0, 34.0), egui::Sense::hover());
                     if enabled {
-                        ui.painter().rect_filled(accent_rect, 0.0, theme::ACCENT);
+                        ui.painter().rect_filled(accent_rect, 0.0, theme::pal().accent_fg);
                     }
                     match mc {
                         ModOrGroup::Individual(mc) => {
@@ -682,7 +682,7 @@ impl App {
                         egui::vec2(ui.available_width(), 44.0),
                     );
                     if ui.rect_contains_pointer(hover_rect) {
-                        frame.fill = theme::ROW_HOVER;
+                        frame.fill = theme::pal().row_hover;
                     }
                     let res = frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -695,7 +695,7 @@ impl App {
                     ui.painter().hline(
                         rect.min.x..=rect.max.x,
                         rect.max.y,
-                        egui::Stroke::new(1.0, theme::ROW_LINE),
+                        egui::Stroke::new(1.0, theme::pal().row_line),
                     );
                 }
             } else {
@@ -711,9 +711,9 @@ impl App {
                                 egui::vec2(ui.available_width(), 44.0),
                             );
                             if state.dragged {
-                                frame.fill = theme::CONTROL;
+                                frame.fill = theme::pal().control;
                             } else if ui.rect_contains_pointer(hover_rect) {
-                                frame.fill = theme::ROW_HOVER;
+                                frame.fill = theme::pal().row_hover;
                             }
                             let res = frame.show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -730,7 +730,7 @@ impl App {
                             ui.painter().hline(
                                 rect.min.x..=rect.max.x,
                                 rect.max.y,
-                                egui::Stroke::new(1.0, theme::ROW_LINE),
+                                egui::Stroke::new(1.0, theme::pal().row_line),
                             );
                         },
                     );
@@ -764,7 +764,7 @@ impl App {
                             ui.set_max_width(420.0);
                             ui.add(
                                 Label::new(
-                                    RichText::new(&name).color(theme::TEXT_BRIGHT).size(13.0),
+                                    RichText::new(&name).color(theme::pal().text_bright).size(13.0),
                                 )
                                 .wrap(true),
                             );
@@ -857,7 +857,7 @@ fn no_matches_notice(ui: &mut Ui) {
         ui.label(
             RichText::new("No mod in this profile has the selected tags.")
                 .size(12.5)
-                .color(theme::TEXT_BY),
+                .color(theme::pal().text_by),
         );
     });
 }
@@ -870,7 +870,7 @@ fn empty_profile_notice(ui: &mut Ui) {
         egui::Sense::hover(),
     );
     if ui.is_rect_visible(rect) {
-        let stroke = egui::Stroke::new(1.0, theme::BORDER_LIGHT);
+        let stroke = egui::Stroke::new(1.0, theme::pal().border_light);
         for [a, b] in [
             [rect.left_top(), rect.right_top()],
             [rect.right_top(), rect.right_bottom()],
@@ -885,7 +885,7 @@ fn empty_profile_notice(ui: &mut Ui) {
             rect,
             "No mods in this profile. Paste a mod.io link above or drop .pak files here.",
             12.5,
-            theme::TEXT_BY,
+            theme::pal().text_by,
         );
     }
 }
@@ -900,7 +900,7 @@ fn drag_handle_dots(ui: &mut Ui) {
                     rect.center().x - 2.5 + col as f32 * 5.0,
                     rect.center().y - 7.0 + row as f32 * 7.0,
                 );
-                ui.painter().circle_filled(pos, 1.4, theme::KNOB_OFF);
+                ui.painter().circle_filled(pos, 1.4, theme::pal().knob_off);
             }
         }
     }
@@ -925,10 +925,10 @@ pub(super) fn category_badge(
 // Marks a row the last check found sharing files with another mod.
 fn overlap_chip(ui: &mut Ui, mark: &OverlapMark) {
     egui::Frame::none()
-        .stroke(egui::Stroke::new(1.0, theme::ACCENT))
+        .stroke(egui::Stroke::new(1.0, theme::pal().accent_fg))
         .inner_margin(egui::Margin::symmetric(7.0, 2.0))
         .show(ui, |ui| {
-            ui.label(RichText::new("OVERLAP").size(10.0).color(theme::ACCENT));
+            ui.label(RichText::new("OVERLAP").size(10.0).color(theme::pal().accent_fg));
         })
         .response
         .on_hover_text(mark.tooltip());
@@ -937,10 +937,10 @@ fn overlap_chip(ui: &mut Ui, mark: &OverlapMark) {
 fn thumb_tile(ui: &mut Ui, label: &str, hover: &str) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(56.0, 32.0), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
-        ui.painter().rect_filled(rect, 0.0, theme::TILE);
+        ui.painter().rect_filled(rect, 0.0, theme::pal().tile);
         ui.painter()
-            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::BORDER));
-        glyph_centered(ui, rect, label, 10.0, theme::TEXT_FAINT);
+            .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::pal().border));
+        glyph_centered(ui, rect, label, 10.0, theme::pal().text_faint);
     }
     response.on_hover_text(hover);
 }
@@ -949,9 +949,9 @@ fn icon_button(ui: &mut Ui, glyph: &str, hover: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let (border, color) = if response.hovered() {
-            (theme::ACCENT, theme::ACCENT)
+            (theme::pal().accent_fg, theme::pal().accent_fg)
         } else {
-            (theme::BORDER_LIGHT, theme::TEXT_DIM)
+            (theme::pal().border_light, theme::pal().text_dim)
         };
         ui.painter()
             .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
@@ -965,9 +965,9 @@ fn note_icon_button(ui: &mut Ui, hover: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
         let (border, color) = if response.hovered() {
-            (theme::ACCENT, theme::ACCENT)
+            (theme::pal().accent_fg, theme::pal().accent_fg)
         } else {
-            (theme::BORDER_LIGHT, theme::TEXT_DIM)
+            (theme::pal().border_light, theme::pal().text_dim)
         };
         ui.painter()
             .rect_stroke(rect, 0.0, egui::Stroke::new(1.0, border));
@@ -994,7 +994,7 @@ fn row_menu_button(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         let v = ui.visuals_mut();
         v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
         v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
-        v.widgets.inactive.fg_stroke.color = theme::TEXT_FAINT;
+        v.widgets.inactive.fg_stroke.color = theme::pal().text_faint;
         v.widgets.hovered.weak_bg_fill = Color32::TRANSPARENT;
         v.widgets.hovered.bg_stroke = egui::Stroke::NONE;
         v.widgets.active.weak_bg_fill = Color32::TRANSPARENT;

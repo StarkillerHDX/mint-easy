@@ -118,7 +118,7 @@ impl App {
                                             "Asking mod.io what changed since the last check."
                                         })
                                         .size(12.0)
-                                        .color(theme::TEXT_DIM),
+                                        .color(theme::pal().text_dim),
                                     );
                                 });
                             }
@@ -132,7 +132,7 @@ impl App {
                                     "mod.io only allows so many requests at once. Waiting {waiting} seconds."
                                 ))
                                 .size(11.0)
-                                .color(theme::ACCENT),
+                                .color(theme::pal().accent_fg),
                             );
                         } else {
                             ui.label(
@@ -142,7 +142,7 @@ impl App {
                                     "Only mods with something new are read, so the number can still grow."
                                 })
                                 .size(11.0)
-                                .color(theme::TEXT_FAINT),
+                                .color(theme::pal().text_faint),
                             );
                         }
                     });
@@ -180,14 +180,14 @@ impl App {
         let mut action = None;
 
         egui::Frame::none()
-            .fill(theme::PANEL)
-            .stroke(Stroke::new(1.0, theme::BORDER))
+            .fill(theme::pal().panel)
+            .stroke(Stroke::new(1.0, theme::pal().border))
             .inner_margin(egui::Margin::symmetric(16.0, 14.0))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
                     RichText::new(format!("{} found.", plural_updates(found.rows.len())))
-                        .color(theme::TEXT_BRIGHT)
+                        .color(theme::pal().text_bright)
                         .strong(),
                 );
                 ui.add_space(6.0);
@@ -221,7 +221,7 @@ impl App {
                                     .color(Color32::BLACK)
                                     .strong(),
                             )
-                            .fill(theme::ACCENT),
+                            .fill(theme::pal().accent),
                         )
                         .on_hover_text("Download the new versions and write them into the game")
                         .clicked()
@@ -287,7 +287,7 @@ fn plural_updates(n: usize) -> String {
 
 fn row_separator(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, theme::ROW_LINE);
+    ui.painter().rect_filled(rect, 0.0, theme::pal().row_line);
 }
 
 fn update_row(ui: &mut Ui, row: &UpdateRow, thumb: Option<&egui::TextureHandle>) {
@@ -302,15 +302,15 @@ fn update_row(ui: &mut Ui, row: &UpdateRow, thumb: Option<&egui::TextureHandle>)
                 }
                 None => {
                     let rect = ui.available_rect_before_wrap();
-                    ui.painter().rect_filled(rect, 0.0, theme::TILE);
+                    ui.painter().rect_filled(rect, 0.0, theme::pal().tile);
                     ui.painter()
-                        .rect_stroke(rect, 0.0, Stroke::new(1.0, theme::BORDER));
+                        .rect_stroke(rect, 0.0, Stroke::new(1.0, theme::pal().border));
                 }
             },
         );
         // truncate, or a long mod name pushes the versions out of the card
         ui.add(
-            Label::new(RichText::new(&row.name).size(12.5).color(theme::TEXT))
+            Label::new(RichText::new(&row.name).size(12.5).color(theme::pal().text))
                 .truncate(true),
         )
         .on_hover_text(&row.name);
@@ -318,7 +318,7 @@ fn update_row(ui: &mut Ui, row: &UpdateRow, thumb: Option<&egui::TextureHandle>)
             ui.label(
                 RichText::new(format!("{} \u{2192} {}", row.from, row.to))
                     .size(12.0)
-                    .color(theme::ACCENT),
+                    .color(theme::pal().accent_fg),
             );
         });
     });

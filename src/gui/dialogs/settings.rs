@@ -177,7 +177,7 @@ impl App {
                         }
                     });
                     if let Some(err) = &window.game_dir_err {
-                        ui.label(RichText::new(err).size(11.0).color(theme::ERR));
+                        ui.label(RichText::new(err).size(11.0).color(theme::pal().err));
                     }
                 });
                 divider(ui);
@@ -191,7 +191,7 @@ impl App {
                                 ui.label(
                                     RichText::new("Not connected")
                                         .size(12.0)
-                                        .color(theme::TEXT_FAINT),
+                                        .color(theme::pal().text_faint),
                                 )
                                 .on_hover_text("Needed only for mods from mod.io");
                             }
@@ -200,21 +200,21 @@ impl App {
                                 ui.label(
                                     RichText::new("Checking token")
                                         .size(12.0)
-                                        .color(theme::TEXT_DIM),
+                                        .color(theme::pal().text_dim),
                                 );
                             }
                             TokenStatus::Valid => {
                                 ui.label(
                                     RichText::new("Connected, token valid")
                                         .size(12.0)
-                                        .color(theme::OK),
+                                        .color(theme::pal().ok),
                                 );
                             }
                             TokenStatus::Invalid(e) => {
                                 ui.label(
                                     RichText::new("Token not accepted")
                                         .size(12.0)
-                                        .color(theme::ERR),
+                                        .color(theme::pal().err),
                                 )
                                 .on_hover_text(e);
                             }
@@ -260,7 +260,7 @@ impl App {
                         ui.label(
                             RichText::new("Only mods mod.io reports as changed")
                                 .size(12.0)
-                                .color(theme::TEXT),
+                                .color(theme::pal().text),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui
@@ -306,12 +306,7 @@ impl App {
                                         .selectable_value(&mut config.gui_theme, None, "System")
                                         .changed();
                                 if changed {
-                                    ctx.set_visuals(
-                                        config
-                                            .gui_theme
-                                            .map(GuiTheme::visuals)
-                                            .unwrap_or_else(theme::visuals),
-                                    );
+                                    theme::apply(ctx, config.gui_theme);
                                     config.save().unwrap();
                                 }
                             });
@@ -335,7 +330,7 @@ impl App {
                             ui.label(
                                 RichText::new("Nothing to clean up")
                                     .size(12.0)
-                                    .color(theme::TEXT_DIM),
+                                    .color(theme::pal().text_dim),
                             );
                         } else {
                             ui.label(
@@ -345,7 +340,7 @@ impl App {
                                     window.unused.files.len()
                                 ))
                                 .size(12.0)
-                                .color(theme::TEXT),
+                                .color(theme::pal().text),
                             );
                             if ui.button("Clean up").clicked() {
                                 do_cleanup = true;
@@ -353,7 +348,7 @@ impl App {
                         }
                     });
                     if let Some(message) = &window.cleaned {
-                        ui.label(RichText::new(message).size(11.0).color(theme::TEXT_DIM));
+                        ui.label(RichText::new(message).size(11.0).color(theme::pal().text_dim));
                     }
                 });
                 divider(ui);
@@ -372,7 +367,7 @@ impl App {
                                 .link(
                                     RichText::new(label)
                                         .size(12.0)
-                                        .color(theme::TEXT_DIM)
+                                        .color(theme::pal().text_dim)
                                         .underline(),
                                 )
                                 .clicked()
@@ -402,7 +397,7 @@ impl App {
                                         egui::Button::new(
                                             RichText::new("SAVE").color(Color32::BLACK).strong(),
                                         )
-                                        .fill(theme::ACCENT),
+                                        .fill(theme::pal().accent),
                                     )
                                     .clicked()
                                 {

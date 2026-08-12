@@ -279,14 +279,14 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
     let mut clicked = None;
 
     let accent = match banner.kind {
-        BannerKind::Attention => theme::ACCENT,
-        BannerKind::Failure => theme::ERR,
-        BannerKind::Success => theme::OK,
+        BannerKind::Attention => theme::pal().accent_fg,
+        BannerKind::Failure => theme::pal().err,
+        BannerKind::Success => theme::pal().ok,
     };
 
     let response = egui::Frame::none()
-        .fill(theme::PANEL)
-        .stroke(Stroke::new(1.0, theme::BORDER))
+        .fill(theme::pal().panel)
+        .stroke(Stroke::new(1.0, theme::pal().border))
         .inner_margin(egui::Margin {
             left: 17.0,
             right: 14.0,
@@ -302,7 +302,7 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
                                 egui::Button::new(
                                     RichText::new(button.label).color(Color32::BLACK).strong(),
                                 )
-                                .fill(theme::ACCENT),
+                                .fill(theme::pal().accent),
                             )
                         } else {
                             ui.button(button.label)
@@ -316,10 +316,10 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(
                             RichText::new(&banner.headline)
-                                .color(theme::TEXT_BRIGHT)
+                                .color(theme::pal().text_bright)
                                 .strong(),
                         );
-                        ui.label(RichText::new(&banner.sub).size(11.0).color(theme::TEXT_BY));
+                        ui.label(RichText::new(&banner.sub).size(11.0).color(theme::pal().text_by));
                     });
                 });
             });
@@ -339,7 +339,7 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
         egui::CollapsingHeader::new(
             RichText::new(banner.fold_label)
                 .size(11.0)
-                .color(theme::TEXT_FAINT),
+                .color(theme::pal().text_faint),
         )
         .id_source("banner-fold")
         .show(ui, |ui| {
@@ -349,7 +349,7 @@ pub(super) fn banner_ui(ui: &mut Ui, banner: &Banner) -> Option<BannerAction> {
                 .auto_shrink([false, true])
                 .id_source("banner-fold-body")
                 .show(ui, |ui| {
-                    let mut text = RichText::new(&banner.technical).size(11.0).color(theme::TEXT_DIM);
+                    let mut text = RichText::new(&banner.technical).size(11.0).color(theme::pal().text_dim);
                     if monospace {
                         text = text.monospace();
                     }

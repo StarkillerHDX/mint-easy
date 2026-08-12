@@ -67,7 +67,7 @@ impl App {
                                 ui.spinner();
                                 ui.label(
                                     RichText::new("Looking up the mods you subscribed to.")
-                                        .color(theme::TEXT_DIM),
+                                        .color(theme::pal().text_dim),
                                 );
                             });
                         });
@@ -84,7 +84,7 @@ impl App {
                                      mods on mod.io.",
                                 )
                                 .size(12.0)
-                                .color(theme::TEXT_DIM),
+                                .color(theme::pal().text_dim),
                             );
                         });
                 } else {
@@ -108,9 +108,9 @@ impl App {
                                                 ),
                                             );
                                             let color = if already {
-                                                theme::TEXT_FAINT
+                                                theme::pal().text_faint
                                             } else {
-                                                theme::TEXT
+                                                theme::pal().text
                                             };
                                             ui.add(
                                                 Label::new(
@@ -123,7 +123,7 @@ impl App {
                                                 ui.label(
                                                     RichText::new("already in this profile")
                                                         .size(11.0)
-                                                        .color(theme::TEXT_FAINT),
+                                                        .color(theme::pal().text_faint),
                                                 );
                                             }
                                         });
@@ -148,7 +148,7 @@ impl App {
                                             .color(Color32::BLACK)
                                             .strong(),
                                     )
-                                    .fill(theme::ACCENT),
+                                    .fill(theme::pal().accent),
                                 );
                                 if add_button.clicked() {
                                     add = Some(
@@ -214,7 +214,7 @@ fn link(ui: &mut Ui, text: &str) -> bool {
     ui.link(
         RichText::new(text)
             .size(11.0)
-            .color(theme::TEXT_DIM)
+            .color(theme::pal().text_dim)
             .underline(),
     )
     .clicked()

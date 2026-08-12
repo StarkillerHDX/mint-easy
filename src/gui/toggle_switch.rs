@@ -20,15 +20,15 @@ fn toggle_ui(ui: &mut egui::Ui, on: &mut bool, anim_id: Option<egui::Id>) -> egu
             .animate_bool(anim_id.unwrap_or(response.id), *on);
         let (track, border, knob_color) = if *on {
             (
-                super::theme::ACCENT_FAINT,
-                super::theme::ACCENT,
-                super::theme::ACCENT,
+                super::theme::pal().accent_faint,
+                super::theme::pal().accent_fg,
+                super::theme::pal().accent_fg,
             )
         } else {
             (
-                super::theme::BG,
-                super::theme::BORDER_LIGHT,
-                super::theme::KNOB_OFF,
+                super::theme::pal().bg,
+                super::theme::pal().border_light,
+                super::theme::pal().knob_off,
             )
         };
         ui.painter()

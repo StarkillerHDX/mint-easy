@@ -52,7 +52,7 @@ impl App {
                                 ui.spinner();
                                 ui.label(
                                     RichText::new("Loading this mod's page from mod.io.")
-                                        .color(theme::TEXT_DIM),
+                                        .color(theme::pal().text_dim),
                                 );
                             });
                         });
@@ -104,7 +104,7 @@ impl App {
                                                 Label::new(
                                                     RichText::new(byline(m))
                                                         .size(12.0)
-                                                        .color(theme::TEXT_BY),
+                                                        .color(theme::pal().text_by),
                                                 )
                                                 .wrap(true),
                                             );
@@ -118,7 +118,7 @@ impl App {
                                                 Label::new(
                                                     RichText::new(desc)
                                                         .size(12.5)
-                                                        .color(theme::TEXT),
+                                                        .color(theme::pal().text),
                                                 )
                                                 .wrap(true),
                                             );
@@ -148,7 +148,7 @@ impl App {
                                                 ui.label(
                                                     RichText::new(version_label(f))
                                                         .size(12.0)
-                                                        .color(theme::TEXT_FAINT),
+                                                        .color(theme::pal().text_faint),
                                                 );
                                             },
                                         );
@@ -168,7 +168,7 @@ impl App {
                                                                 .trim(),
                                                         )
                                                         .size(12.0)
-                                                        .color(theme::TEXT),
+                                                        .color(theme::pal().text),
                                                     )
                                                     .wrap(true),
                                                 );
@@ -193,9 +193,9 @@ impl App {
                                     };
                                     let mut text = RichText::new(label).size(12.0);
                                     if is_pinned || (is_latest && pinned_file.is_none()) {
-                                        text = text.color(theme::ACCENT).strong();
+                                        text = text.color(theme::pal().accent_fg).strong();
                                     } else {
-                                        text = text.color(theme::TEXT);
+                                        text = text.color(theme::pal().text);
                                     }
                                     // set_min_width, or the slot shrinks to the label width
                                     ui.allocate_ui_with_layout(
@@ -219,7 +219,7 @@ impl App {
                                         ui.label(
                                             RichText::new("in use")
                                                 .size(11.0)
-                                                .color(theme::TEXT_FAINT),
+                                                .color(theme::pal().text_faint),
                                         );
                                     } else if ui
                                         .button("Pin this version")
@@ -277,9 +277,9 @@ impl App {
                                         .add(
                                             egui::Button::new(
                                                 RichText::new("REMOVE FROM PROFILE")
-                                                    .color(theme::ERR),
+                                                    .color(theme::pal().err),
                                             )
-                                            .stroke(Stroke::new(1.0, theme::ERR.gamma_multiply(0.5))),
+                                            .stroke(Stroke::new(1.0, theme::pal().err.gamma_multiply(0.5))),
                                         )
                                         .clicked()
                                     {
@@ -376,7 +376,7 @@ fn header_row(ui: &mut Ui, info: &ModInfo) -> bool {
                 if ui
                     .add(
                         egui::Button::new(
-                            RichText::new("\u{00d7}").size(16.0).color(theme::TEXT_FAINT),
+                            RichText::new("\u{00d7}").size(16.0).color(theme::pal().text_faint),
                         )
                         .frame(false),
                     )
@@ -389,7 +389,7 @@ fn header_row(ui: &mut Ui, info: &ModInfo) -> bool {
                         Label::new(
                             RichText::new(&info.name)
                                 .size(16.0)
-                                .color(Color32::WHITE)
+                                .color(theme::pal().title)
                                 .strong(),
                         )
                         .truncate(true),
@@ -405,11 +405,11 @@ fn header_row(ui: &mut Ui, info: &ModInfo) -> bool {
                         ] {
                             if present {
                                 egui::Frame::none()
-                                    .stroke(Stroke::new(1.0, theme::BORDER_LIGHT))
+                                    .stroke(Stroke::new(1.0, theme::pal().border_light))
                                     .inner_margin(egui::Margin::symmetric(7.0, 2.0))
                                     .show(ui, |ui| {
                                         ui.label(
-                                            RichText::new(label).size(10.0).color(theme::TEXT_DIM),
+                                            RichText::new(label).size(10.0).color(theme::pal().text_dim),
                                         );
                                     });
                             }
@@ -421,7 +421,7 @@ fn header_row(ui: &mut Ui, info: &ModInfo) -> bool {
         });
     let (line, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 2.0), egui::Sense::hover());
-    ui.painter().rect_filled(line, 0.0, theme::ACCENT);
+    ui.painter().rect_filled(line, 0.0, theme::pal().accent_fg);
     close
 }
 
@@ -439,7 +439,7 @@ fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
             ui.label(
                 RichText::new(title.to_uppercase())
                     .size(11.0)
-                    .color(theme::TEXT_DIM),
+                    .color(theme::pal().text_dim),
             );
             ui.add_space(8.0);
             content(ui);

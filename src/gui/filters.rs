@@ -93,7 +93,7 @@ impl App {
             return;
         }
 
-        ui.label(RichText::new("Filter:").color(theme::TEXT_DIM));
+        ui.label(RichText::new("Filter:").color(theme::pal().text_dim));
         for tag in present {
             let selected = self.tag_filter.contains(&tag);
             if filter_chip(ui, tag.label(), selected)
@@ -121,9 +121,9 @@ impl App {
 
 fn filter_chip(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
     let (text, border, fill) = if selected {
-        (theme::ACCENT, theme::ACCENT, theme::ACCENT_FAINT)
+        (theme::pal().accent_fg, theme::pal().accent_fg, theme::pal().accent_faint)
     } else {
-        (theme::TEXT_DIM, theme::BORDER_LIGHT, Color32::TRANSPARENT)
+        (theme::pal().text_dim, theme::pal().border_light, Color32::TRANSPARENT)
     };
     let res = egui::Frame::none()
         .fill(fill)

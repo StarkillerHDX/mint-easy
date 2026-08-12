@@ -91,7 +91,7 @@ where
             egui::vec2(ui.available_width(), 31.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-            ui.label(RichText::new(name.to_uppercase()).color(super::theme::TEXT_DIM));
+            ui.label(RichText::new(name.to_uppercase()).color(super::theme::pal().text_dim));
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((active, total)) = mod_count {
@@ -99,7 +99,7 @@ where
                         ui.set_width(80.);
                         ui.label(
                             RichText::new(format!("ACTIVE: {}", active))
-                                .color(super::theme::ACCENT),
+                                .color(super::theme::pal().accent_fg),
                         )
                         .on_hover_text(format!("Active mods: {}/{}", active, total));
                     });

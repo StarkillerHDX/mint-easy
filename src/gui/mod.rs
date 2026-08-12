@@ -25,7 +25,7 @@ use std::{
 use anyhow::{anyhow, Result};
 use fs_err as fs;
 use sha2::Digest;
-use eframe::egui::{Label, RichText, Visuals};
+use eframe::egui::{Label, RichText};
 use eframe::{
     egui::{self, FontSelection, Layout, TextFormat, Ui},
     emath::{Align, Align2},
@@ -114,15 +114,6 @@ pub enum GuiTheme {
     Dark,
 }
 
-impl GuiTheme {
-    fn visuals(self) -> Visuals {
-        match self {
-            GuiTheme::Light => Visuals::light(),
-            GuiTheme::Dark => theme::visuals(),
-        }
-    }
-}
-
 #[derive(PartialEq, Debug, EnumIter, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub enum SortBy {
     Enabled,
@@ -160,6 +151,8 @@ pub struct App {
     update_rid: Option<MessageHandle<message::UpdateCheck>>,
     updates_found: Option<UpdatesFound>,
     has_run_init: bool,
+    /// Last desktop color scheme seen, so a change to it can be answered.
+    system_light: bool,
     request_counter: RequestCounter,
     window_provider_parameters: Option<WindowProviderParameters>,
     search_string: String,
@@ -322,6 +315,7 @@ impl App {
             update_rid: None,
             updates_found: None,
             has_run_init: false,
+            system_light: false,
             window_provider_parameters: None,
             search_string: Default::default(),
             tag_filter: Default::default(),
@@ -624,11 +618,11 @@ impl App {
             egui::Id::new("drop_overlay"),
         ));
         let rect = ctx.screen_rect();
-        painter.rect_filled(rect, 0.0, theme::DROP_SCRIM);
-        painter.rect_filled(rect, 0.0, theme::DROP_TINT);
+        painter.rect_filled(rect, 0.0, theme::pal().drop_scrim);
+        painter.rect_filled(rect, 0.0, theme::pal().drop_tint);
 
         let frame = rect.shrink(12.0);
-        let stroke = egui::Stroke::new(2.0, theme::ACCENT);
+        let stroke = egui::Stroke::new(2.0, theme::pal().accent_fg);
         for [a, b] in [
             [frame.left_top(), frame.right_top()],
             [frame.right_top(), frame.right_bottom()],
@@ -644,14 +638,14 @@ impl App {
             Align2::CENTER_BOTTOM,
             format!("Drop to add to \"{}\"", self.state.mod_data.active_profile),
             egui::FontId::proportional(14.0),
-            theme::ACCENT,
+            theme::pal().accent_fg,
         );
         painter.text(
             rect.center() + egui::vec2(0.0, 8.0),
             Align2::CENTER_TOP,
             ".pak and .zip files are added as local mods",
             egui::FontId::proportional(11.0),
-            theme::TEXT_DIM,
+            theme::pal().text_dim,
         );
     }
 
@@ -701,18 +695,15 @@ impl App {
 
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // do some init things that depend on ctx so cannot be done earlier
-        if !self.has_run_init {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // eframe reports the desktop scheme here and replaces our visuals with its
+        // own plain ones whenever it changes, so both are answered in one place
+        let system_light = matches!(frame.info().system_theme, Some(eframe::Theme::Light));
+        if !self.has_run_init || system_light != self.system_light {
             self.has_run_init = true;
-
-            ctx.set_visuals(
-                self.state
-                    .config
-                    .gui_theme
-                    .map(GuiTheme::visuals)
-                    .unwrap_or_else(theme::visuals),
-            );
+            self.system_light = system_light;
+            theme::set_system_scheme(system_light);
+            theme::apply(ctx, self.state.config.gui_theme);
         }
 
         // message handling
@@ -748,7 +739,7 @@ impl eframe::App for App {
         egui::TopBottomPanel::bottom("bottom_panel")
             .frame(
                 egui::Frame::default()
-                    .fill(theme::BOTTOM_BAR)
+                    .fill(theme::pal().bottom_bar)
                     .inner_margin(egui::Margin::symmetric(12.0, 10.0)),
             )
             .show(ctx, |ui| {
@@ -781,7 +772,7 @@ impl eframe::App for App {
                                 .add(egui::Button::new(
                                     RichText::new("APPLY CHANGES").color(Color32::BLACK).strong(),
                                 )
-                                .fill(theme::ACCENT))
+                                .fill(theme::pal().accent))
                                 .on_hover_text("Write the enabled mods into the game. Run this after every change.");
                             if self.state.config.drg_pak_path.is_none() {
                                 button = button
@@ -856,8 +847,8 @@ impl eframe::App for App {
                 ui.with_layout(egui::Layout::left_to_right(Align::TOP), |ui| {
                     if let Some(last_action) = &self.last_action {
                         let (color, msg) = match &last_action.status {
-                            LastActionStatus::Success(msg) => (theme::OK, msg),
-                            LastActionStatus::Failure(msg) => (theme::ERR, msg),
+                            LastActionStatus::Success(msg) => (theme::pal().ok, msg),
+                            LastActionStatus::Failure(msg) => (theme::pal().err, msg),
                         };
 
                         ui.ctx().request_repaint(); // for continuously updating time
@@ -874,7 +865,7 @@ impl eframe::App for App {
                             &format!("  ({})", last_action.timeago()),
                             0.0,
                             TextFormat {
-                                color: theme::TEXT_DIM,
+                                color: theme::pal().text_dim,
                                 ..Default::default()
                             },
                         );

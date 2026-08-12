@@ -106,19 +106,19 @@ impl App {
                         let (text, text_color, stroke) = if window.game_pak.is_some() {
                             (
                                 window.game_dir.as_str(),
-                                theme::TEXT,
-                                Stroke::new(1.0, theme::OK),
+                                theme::pal().text,
+                                Stroke::new(1.0, theme::pal().ok),
                             )
                         } else {
                             (
                                 "Select your Deep Rock Galactic folder",
-                                theme::TEXT_FAINT,
-                                Stroke::new(1.0, theme::BORDER_LIGHT),
+                                theme::pal().text_faint,
+                                Stroke::new(1.0, theme::pal().border_light),
                             )
                         };
                         let field_width = ui.available_width() - 88.0;
                         egui::Frame::none()
-                            .fill(theme::BG)
+                            .fill(theme::pal().bg)
                             .stroke(stroke)
                             .inner_margin(egui::Margin::symmetric(11.0, 8.0))
                             .show(ui, |ui| {
@@ -133,7 +133,7 @@ impl App {
                         }
                     });
                     if let Some(err) = &window.game_err {
-                        ui.label(RichText::new(err).size(11.0).color(theme::ERR));
+                        ui.label(RichText::new(err).size(11.0).color(theme::pal().err));
                     }
 
                     ui.horizontal(|ui| {
@@ -180,33 +180,33 @@ impl App {
                                 ui.label(
                                     RichText::new("Checking token")
                                         .size(11.0)
-                                        .color(theme::TEXT_DIM),
+                                        .color(theme::pal().text_dim),
                                 );
                             }
                             TokenStatus::Invalid(e) => {
                                 ui.label(
                                     RichText::new("Token not accepted. Paste the full token.")
                                         .size(11.0)
-                                        .color(theme::ERR),
+                                        .color(theme::pal().err),
                                 )
                                 .on_hover_text(e);
                             }
                             TokenStatus::Valid => {
                                 ui.label(
-                                    RichText::new("Token works.").size(11.0).color(theme::OK),
+                                    RichText::new("Token works.").size(11.0).color(theme::pal().ok),
                                 );
                             }
                             TokenStatus::NoToken => {
                                 ui.label(
                                     RichText::new("Optional. Needed only for mods from mod.io.")
                                         .size(11.0)
-                                        .color(theme::TEXT_FAINT),
+                                        .color(theme::pal().text_faint),
                                 );
                                 if ui
                                     .link(
                                         RichText::new("Skip and use local files only.")
                                             .size(11.0)
-                                            .color(theme::TEXT_DIM),
+                                            .color(theme::pal().text_dim),
                                     )
                                     .clicked()
                                 {
@@ -236,7 +236,7 @@ impl App {
                                 egui::Button::new(
                                     RichText::new("START").color(Color32::BLACK).strong(),
                                 )
-                                .fill(theme::ACCENT),
+                                .fill(theme::pal().accent),
                             );
                             let start = if window.game_pak.is_none() {
                                 start.on_disabled_hover_text("Select your game folder first")
@@ -254,7 +254,7 @@ impl App {
                                     .link(
                                         RichText::new("Help")
                                             .size(11.0)
-                                            .color(theme::TEXT_DIM)
+                                            .color(theme::pal().text_dim)
                                             .underline(),
                                     )
                                     .on_hover_text("What this app does and how to use it")
@@ -359,7 +359,7 @@ fn okmark(ui: &mut Ui, ok: bool) {
         Layout::centered_and_justified(egui::Direction::LeftToRight),
         |ui| {
             if ok {
-                ui.label(RichText::new("\u{2713}").size(13.0).color(theme::OK));
+                ui.label(RichText::new("\u{2713}").size(13.0).color(theme::pal().ok));
             }
         },
     );

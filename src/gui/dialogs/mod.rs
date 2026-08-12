@@ -155,7 +155,7 @@ impl App {
                             ui.label(
                                 RichText::new("Token not accepted. Paste the full token.")
                                     .size(11.0)
-                                    .color(theme::ERR),
+                                    .color(theme::pal().err),
                             )
                             .on_hover_text(error);
                         }
@@ -181,7 +181,7 @@ impl App {
                                                     .color(Color32::BLACK)
                                                     .strong(),
                                             )
-                                            .fill(theme::ACCENT),
+                                            .fill(theme::pal().accent),
                                         )
                                         .clicked()
                                     {
